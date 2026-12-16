@@ -2,6 +2,7 @@ mod api;
 mod articles;
 mod audit;
 mod auth;
+mod config;
 mod dashboard;
 mod db;
 mod menu;
@@ -10,7 +11,7 @@ mod permissions;
 mod roles;
 mod users;
 
-use std::{env, net::SocketAddr};
+use std::{env, io, net::SocketAddr};
 
 use actix_web::{App, HttpServer, middleware::from_fn, web};
 use sqlx::mysql::MySqlPoolOptions;
@@ -21,6 +22,7 @@ use crate::middleware::{audit as audit_middleware, readonly};
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::init();
 
+    let config = config::Config::load()?;
     let address: SocketAddr = env::var("BIND_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8000".to_owned())
         .parse()?;
@@ -29,9 +31,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let pool = web::Data::new(
         MySqlPoolOptions::new()
             .max_connections(20)
-            .connect(&env::var("DATABASE_URL")?)
-            .await?,
+            .connect_with(config.database.connect_options())
+            .await
+            .map_err(|_| io::Error::other("数据库连接失败，请检查 config.yaml 和 MySQL 服务"))?,
     );
+
+    sqlx::migrate!("./migrations")
+        .run(pool.get_ref())
+        .await
+        .map_err(|_| {
+            io::Error::other("数据库迁移失败，请检查 migrations 文件、执行记录和数据库权限")
+        })?;
 
     let server = HttpServer::new(move || {
         App::new()
