@@ -26,6 +26,7 @@ const DETAIL: &[&str] = &[
 const MISSING: ApiError = ApiError::Business("权限不存在");
 const COLUMNS: &str = "id, name, description, create_at AS created_at, update_at AS updated_at";
 
+/// 注册权限路由，保留现有路径和 HTTP 方法。
 pub fn configure(config: &mut web::ServiceConfig) {
     config.service(
         web::scope("/permission")
@@ -63,6 +64,7 @@ struct Input {
     description: Option<String>,
 }
 
+/// 将权限名唯一约束冲突转换为业务错误，其他异常统一处理。
 pub fn name_error(error: sqlx::Error) -> ApiError {
     if error
         .as_database_error()
@@ -74,6 +76,7 @@ pub fn name_error(error: sqlx::Error) -> ApiError {
     }
 }
 
+/// 按唯一权限名复用或创建权限，并返回关联菜单所需的 ID。
 pub async fn get_or_create(
     db: &mut MySqlConnection,
     name: &str,
@@ -85,6 +88,7 @@ pub async fn get_or_create(
     i64::try_from(result.last_insert_id()).map_err(|_| ApiError::Internal)
 }
 
+/// 验证当前用户身份及数据库中的管理员角色。
 async fn admin(
     db: &mut MySqlConnection,
     tokens: &Tokens,
@@ -97,6 +101,7 @@ async fn admin(
     Ok(())
 }
 
+/// 校验访问权限，按筛选条件返回权限分页数据。
 async fn page(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -119,6 +124,7 @@ async fn page(
     Ok(success("获取成功", rows))
 }
 
+/// 校验访问权限，返回未删除的权限详情。
 async fn detail(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -139,6 +145,7 @@ async fn detail(
     Ok(success("获取成功", permission))
 }
 
+/// 校验访问权限，返回可用的权限列表。
 async fn list(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -155,6 +162,7 @@ async fn list(
     Ok(success("获取成功", permissions))
 }
 
+/// 查询未删除的权限，不存在时返回权限缺失的业务错误。
 async fn find(db: &mut MySqlConnection, id: i64) -> Result<Permission, ApiError> {
     sqlx::query_as(
         "SELECT id, name, description FROM sys_permission WHERE id = ? AND is_deleted = 0",
@@ -165,6 +173,7 @@ async fn find(db: &mut MySqlConnection, id: i64) -> Result<Permission, ApiError>
     .ok_or(MISSING)
 }
 
+/// 校验操作权限，在事务中创建权限并返回结果。
 async fn create(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -183,6 +192,7 @@ async fn create(
     Ok(success("创建成功", permission))
 }
 
+/// 校验操作权限，在事务中更新权限并保留约定的空值语义。
 async fn update(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -214,6 +224,7 @@ async fn update(
     Ok(success("更新成功", permission))
 }
 
+/// 校验操作权限，在事务中删除指定权限。
 async fn delete(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,

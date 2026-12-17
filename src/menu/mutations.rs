@@ -48,9 +48,11 @@ struct Create {
     actions: Option<Vec<String>>,
 }
 
+/// 提供菜单排序字段的默认值零。
 fn zero() -> Integer {
     Integer(0)
 }
+/// 提供菜单启用状态的默认值一。
 fn enabled() -> Integer {
     Integer(1)
 }
@@ -78,6 +80,7 @@ struct MenuWrite {
     parents: HashMap<i64, Option<i64>>,
 }
 
+/// 锁定用户、角色和菜单层级，在事务中验证当前操作权限。
 async fn begin_write(
     db: &MySqlPool,
     tokens: &Tokens,
@@ -125,6 +128,7 @@ async fn begin_write(
     })
 }
 
+/// 检查父菜单存在，并拒绝自身引用和循环层级。
 fn validate_parent(
     parents: &HashMap<i64, Option<i64>>,
     parent: Option<i64>,
@@ -145,6 +149,7 @@ fn validate_parent(
     Ok(())
 }
 
+/// 除管理员外，只允许分配操作者已经持有的权限规则。
 async fn validate_rules(
     db: &mut MySqlConnection,
     actor: i32,
@@ -170,6 +175,7 @@ async fn validate_rules(
     Ok(())
 }
 
+/// 将支持的按钮动作映射为中英文菜单文案。
 fn action_labels(action: &str) -> Option<(&'static str, &'static str)> {
     match action {
         "create" => Some(("新增", "Create")),
@@ -182,6 +188,7 @@ fn action_labels(action: &str) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// 新增菜单，并将其关联到操作者当前持有的角色。
 async fn insert_menu(
     db: &mut MySqlConnection,
     fields: &Fields,
@@ -208,6 +215,7 @@ async fn insert_menu(
     Ok(id)
 }
 
+/// 按规则复用、新建或重命名权限；清空规则时仅解除关联。
 async fn set_permission(
     db: &mut MySqlConnection,
     fields: &Fields,
@@ -234,6 +242,7 @@ async fn set_permission(
     ))
 }
 
+/// 校验操作权限，在事务中创建菜单并返回结果。
 pub async fn create(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -299,6 +308,7 @@ pub async fn create(
     Ok(success("创建成功", menu))
 }
 
+/// 校验操作权限，在事务中更新菜单并保留约定的空值语义。
 pub async fn update(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -340,12 +350,14 @@ pub async fn update(
     Ok(success("更新成功", menu))
 }
 
+/// 删除角色菜单关联并软删除菜单，保留独立维护的权限记录。
 async fn delete_menus(db: &mut MySqlConnection, ids: &[i64]) -> Result<(), ApiError> {
     delete_rows(db, "sys_role_menu", "menu_id", ids).await?;
     soft_delete(db, "sys_menu", ids).await?;
     Ok(())
 }
 
+/// 校验操作权限，在事务中删除指定菜单。
 pub async fn delete(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -362,6 +374,7 @@ pub async fn delete(
     Ok(success("删除成功", ()))
 }
 
+/// 校验操作权限和批量 ID，在事务中删除所选菜单。
 pub async fn batch_delete(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -375,6 +388,7 @@ pub async fn batch_delete(
     Ok(success("批量删除成功", ()))
 }
 
+/// 校验操作权限和菜单存在性，在事务中修改菜单状态。
 pub async fn change_state(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -400,6 +414,7 @@ pub async fn change_state(
 mod tests {
     use super::*;
 
+    /// 验证菜单不能移动到自身或后代下，且父菜单必须存在。
     #[test]
     fn reparenting_rejects_self_and_descendants() {
         let parents = HashMap::from([(1, None), (2, Some(1)), (3, Some(2))]);

@@ -8,6 +8,7 @@ pub struct Pagination {
 }
 
 impl Pagination {
+    /// 校验页码和每页条数，使用调用方默认值并汇总非法字段。
     pub fn parse(
         page: Option<&String>,
         size: Option<&String>,
@@ -28,10 +29,12 @@ impl Pagination {
         }
     }
 
+    /// 计算分页偏移量，数值溢出时饱和到 u64 上限。
     pub fn offset(&self) -> u64 {
         (self.page - 1).saturating_mul(self.size)
     }
 
+    /// 将列表和总数封装为包含总页数的分页响应。
     pub fn finish<T>(self, items: Vec<T>, total: u64) -> Page<T> {
         Page {
             items,
@@ -53,6 +56,7 @@ pub struct Page<T> {
     total_pages: u64,
 }
 
+/// 去掉外围空白及全零小数部分，兼容客户端的整数字符串。
 pub fn integer_text(value: &str) -> &str {
     let value = value.trim();
     value
@@ -61,10 +65,12 @@ pub fn integer_text(value: &str) -> &str {
         .map_or(value, |(whole, _)| whole)
 }
 
+/// 生成包含查询字段名的整数格式错误提示。
 pub fn invalid_integer(field: &str) -> String {
     format!("query.{field}: Input should be a valid integer, unable to parse string as an integer")
 }
 
+/// 解析大于零的分页参数，缺省时使用指定默认值。
 fn page_number(value: Option<&String>, field: &str, default: u64) -> Result<u64, String> {
     let Some(value) = value else {
         return Ok(default);

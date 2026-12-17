@@ -20,6 +20,7 @@ pub struct Database {
 }
 
 impl Config {
+    /// 读取运行目录的 config.yaml，读取失败时仅返回配置文件提示。
     pub fn load() -> io::Result<Self> {
         let yaml = fs::read_to_string("config.yaml").map_err(|error| {
             io::Error::new(
@@ -30,6 +31,7 @@ impl Config {
         Self::parse(&yaml)
     }
 
+    /// 反序列化并校验数据库配置，错误提示不包含配置原值。
     fn parse(yaml: &str) -> io::Result<Self> {
         // YAML 错误可能包含配置原值，启动错误中只保留位置，避免泄露密码。
         let config: Self = serde_yaml_ng::from_str(yaml).map_err(|error| {
@@ -60,6 +62,7 @@ impl Config {
 }
 
 impl Database {
+    /// 用独立字段构造 MySQL 连接参数，密码不经过 URL 拼接。
     pub fn connect_options(&self) -> MySqlConnectOptions {
         MySqlConnectOptions::new()
             .host(&self.host)
@@ -74,6 +77,7 @@ impl Database {
 mod tests {
     use super::Config;
 
+    /// 验证非法配置的报错不会暴露配置中的敏感值。
     #[test]
     fn invalid_config_errors_do_not_expose_values() {
         for yaml in [
@@ -88,6 +92,7 @@ mod tests {
         }
     }
 
+    /// 验证必填数据库字段及端口范围约束。
     #[test]
     fn rejects_empty_connection_fields_and_invalid_ports() {
         let example = include_str!("../config.example.yaml");
@@ -101,6 +106,7 @@ mod tests {
         }
     }
 
+    /// 验证配置模板、空密码及包含特殊字符的原始密码可以读取。
     #[test]
     fn accepts_example_and_literal_passwords() {
         let example = include_str!("../config.example.yaml");

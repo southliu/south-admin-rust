@@ -32,6 +32,7 @@ struct ClientLog {
     latency: i64,
 }
 
+/// 以当前用户身份记录客户端错误，强制服务端日志类型并脱敏参数。
 pub async fn create(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -70,6 +71,7 @@ pub async fn create(
     Ok(success("创建成功", ()))
 }
 
+/// 校验操作权限，在事务中删除指定日志。
 pub async fn delete(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -85,6 +87,7 @@ pub async fn delete(
     Ok(success("删除成功", ()))
 }
 
+/// 校验操作权限和批量 ID，在事务中删除所选日志。
 pub async fn batch_delete(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,

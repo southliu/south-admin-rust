@@ -7,10 +7,12 @@ use actix_web::web;
 use crate::auth;
 pub use queries::{User, find_user, roles_for_users};
 
+/// 注册用户路由，保留现有路径和 HTTP 方法。
 pub fn configure(config: &mut web::ServiceConfig) {
     config.service(
         web::scope("/user")
             .route("/login", web::post().to(auth::login))
+            .route("/forgetPassword", web::post().to(auth::forget_password))
             .route(
                 "/logout",
                 web::post().to(|| async { crate::api::success("退出登录成功", ()) }),

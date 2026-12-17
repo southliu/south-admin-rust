@@ -11,14 +11,16 @@ use crate::{
     audit::redaction,
 };
 
+/// 验证嵌套参数、凭证 URL 及超长请求的审计脱敏行为。
 #[test]
 fn redacts_nested_fields_and_url_credentials() {
     let params = redaction::body_params(
-        br#"{"password":"hidden","nested":[{"ACCESS_TOKEN":"hidden"}],"params":"{\"Email\":\"hidden\"}","nextUrl":"https://user:hidden@example.test/path?token=hidden#fragment","label":"ok"}"#,
+        br#"{"password":"hidden","verification":"hidden","nested":[{"ACCESS_TOKEN":"hidden"}],"params":"{\"Email\":\"hidden\"}","nextUrl":"https://user:hidden@example.test/path?token=hidden#fragment","label":"ok"}"#,
         false,
     ).unwrap();
     let parsed: Value = serde_json::from_str(&params).unwrap();
     assert_eq!(parsed["password"], "[REDACTED]");
+    assert_eq!(parsed["verification"], "[REDACTED]");
     assert_eq!(parsed["nested"][0]["ACCESS_TOKEN"], "[REDACTED]");
     assert_eq!(parsed["params"], r#"{"Email":"[REDACTED]"}"#);
     assert_eq!(parsed["nextUrl"], "https://example.test/path");
@@ -39,6 +41,7 @@ fn redacts_nested_fields_and_url_credentials() {
     );
 }
 
+/// 为只读审计集成测试提供可观察的数据库写入处理器。
 async fn probe(
     pool: web::Data<MySqlPool>,
     request: HttpRequest,
@@ -52,6 +55,7 @@ async fn probe(
     Ok(success("写入成功", Value::Null))
 }
 
+/// 验证只读拦截阻止业务落库，同时仍记录拒绝请求的审计结果。
 #[actix_web::test]
 #[ignore = "requires AUDIT_TEST_DATABASE_URL pointing to an isolated MySQL test database"]
 async fn rejected_writes_are_audited_without_running_the_handler() {

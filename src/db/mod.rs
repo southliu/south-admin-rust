@@ -5,6 +5,7 @@ use crate::api::pagination::{Page, Pagination};
 
 pub const ID_CHUNK_SIZE: usize = 1000;
 
+/// 将 ID 列表作为绑定参数写入 SQL 的 IN 条件。
 pub fn push_ids<T: Into<i64> + Copy>(query: &mut QueryBuilder<MySql>, ids: &[T]) {
     query.push("(");
     let mut list = query.separated(", ");
@@ -14,6 +15,7 @@ pub fn push_ids<T: Into<i64> + Copy>(query: &mut QueryBuilder<MySql>, ids: &[T])
     query.push(")");
 }
 
+/// 分批标记业务记录为已删除，同时更新删除时间和修改时间。
 pub async fn soft_delete(
     db: &mut MySqlConnection,
     table: &'static str,
@@ -36,6 +38,7 @@ pub async fn soft_delete(
     Ok(affected)
 }
 
+/// 使用调用方固定的表列名和绑定 ID，分批删除关联记录。
 pub async fn delete_rows(
     db: &mut MySqlConnection,
     table: &'static str,
@@ -53,6 +56,7 @@ pub async fn delete_rows(
 }
 
 // Table and column names come from the calling feature's SQL constants.
+/// 对固定业务表执行绑定参数的模糊筛选，返回分页数据和总数。
 pub async fn filtered_page<T>(
     db: &mut MySqlConnection,
     page: Pagination,

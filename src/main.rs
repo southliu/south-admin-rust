@@ -18,6 +18,7 @@ use sqlx::mysql::MySqlPoolOptions;
 
 use crate::middleware::{audit as audit_middleware, readonly};
 
+/// 加载配置、连接数据库并执行迁移，随后启动带审计和只读拦截的服务。
 #[actix_web::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     env_logger::init();

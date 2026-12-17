@@ -31,6 +31,7 @@ pub struct LogItem {
     created_at: Option<NaiveDateTime>,
 }
 
+/// 校验访问权限，按筛选条件返回日志分页数据。
 pub async fn page(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,

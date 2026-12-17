@@ -10,6 +10,7 @@ use crate::{articles, audit, dashboard, menu, permissions, roles, users};
 pub mod input;
 pub mod pagination;
 
+/// 注册业务接口路由，保留现有路径和 HTTP 方法。
 pub fn configure(config: &mut web::ServiceConfig) {
     config
         .app_data(web::JsonConfig::default().error_handler(|_, _| {
@@ -42,6 +43,7 @@ pub struct ApiResponse<T> {
     data: T,
 }
 
+/// 按统一的 code、message、data 结构构造成功响应。
 pub fn success<T: Serialize>(message: &'static str, data: T) -> web::Json<ApiResponse<T>> {
     web::Json(ApiResponse {
         code: 200,
@@ -50,6 +52,7 @@ pub fn success<T: Serialize>(message: &'static str, data: T) -> web::Json<ApiRes
     })
 }
 
+/// 将可空时间序列化为约定的日期时间字符串或 null。
 pub fn serialize_datetime<S: Serializer>(
     date: &Option<NaiveDateTime>,
     serializer: S,
@@ -72,6 +75,7 @@ pub enum ApiError {
 pub struct BusinessCode(pub u16);
 
 impl ApiError {
+    /// 将错误类别映射为客户端和请求审计使用的业务码。
     pub fn business_code(&self) -> u16 {
         match self {
             Self::Unauthenticated => 401,
@@ -83,6 +87,7 @@ impl ApiError {
 }
 
 impl fmt::Display for ApiError {
+    /// 生成可对外展示的错误文案，不暴露内部异常细节。
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Unauthenticated => formatter.write_str("登录过期请重新登录"),
@@ -96,6 +101,7 @@ impl fmt::Display for ApiError {
 }
 
 impl ResponseError for ApiError {
+    /// 按接口契约映射 HTTP 状态，认证和权限错误保持 HTTP 200。
     fn status_code(&self) -> StatusCode {
         match self {
             Self::Validation(_) => StatusCode::UNPROCESSABLE_ENTITY,
@@ -104,6 +110,7 @@ impl ResponseError for ApiError {
         }
     }
 
+    /// 生成统一错误响应，并将业务码附加到响应供审计读取。
     fn error_response(&self) -> HttpResponse {
         let code = self.business_code();
         let message = self.to_string();
@@ -120,6 +127,7 @@ impl ResponseError for ApiError {
 }
 
 impl From<sqlx::Error> for ApiError {
+    /// 记录数据库异常并转换为对外隐藏内部细节的服务错误。
     fn from(error: sqlx::Error) -> Self {
         log::error!("数据库查询失败: {error}");
         Self::Internal

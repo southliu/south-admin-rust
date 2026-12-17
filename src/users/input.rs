@@ -9,6 +9,7 @@ pub const PASSWORD_FIELDS: &[(&str, &str)] = &[
     ("confirmPassword", "confirm_password"),
 ];
 
+/// 将用户状态转换为 MySQL INT，溢出时返回字段校验错误。
 pub fn status(value: Integer) -> Result<i32, ApiError> {
     value
         .0
@@ -25,6 +26,7 @@ pub struct Profile {
 }
 
 impl Profile {
+    /// 按数据库列约束校验用户名、姓名、邮箱和手机号的长度。
     pub fn validate(&self) -> Result<(), ApiError> {
         for (field, value, max_length) in [
             ("username", Some(self.username.as_str()), 100),
@@ -42,6 +44,7 @@ impl Profile {
     }
 }
 
+/// 提供新建用户的默认启用状态。
 fn enabled() -> Integer {
     Integer(1)
 }
@@ -88,6 +91,7 @@ mod tests {
     use super::*;
     use crate::api::input::decode;
 
+    /// 验证用户更新字段别名冲突时保留 camelCase 的显式空值。
     #[test]
     fn user_update_prefers_camel_case_with_explicit_null() {
         let update: Update = decode(

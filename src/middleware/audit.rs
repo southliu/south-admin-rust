@@ -27,6 +27,7 @@ struct Capture {
 }
 
 impl Capture {
+    /// 累计处理器读取的请求体，超过审计上限后丢弃缓存内容。
     fn push(&mut self, chunk: &[u8]) {
         if self.oversized {
             return;
@@ -40,12 +41,14 @@ impl Capture {
     }
 }
 
+/// 将已验证的用户名加入本次请求的审计上下文。
 pub fn record_username(request: &HttpRequest, username: &str) {
     if let Some(capture) = request.extensions().get::<Rc<RefCell<Capture>>>() {
         capture.borrow_mut().username = Some(username.to_owned());
     }
 }
 
+/// 包裹只读拦截与业务处理，脱敏并记录 HTTP 状态及业务码。
 pub async fn record(
     db: web::Data<MySqlPool>,
     mut request: ServiceRequest,

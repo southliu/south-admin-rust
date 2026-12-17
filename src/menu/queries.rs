@@ -23,6 +23,7 @@ const COLUMNS: &str = "m.id, m.label, m.label_en, m.icon, m.type, m.router, p.na
 const SOURCE: &str =
     " FROM sys_menu m LEFT JOIN sys_permission p ON p.id = m.permission_id WHERE m.is_deleted = 0";
 
+/// 构造菜单及关联权限的公共查询，排除软删除菜单。
 fn menu_query() -> QueryBuilder<MySql> {
     let mut query = QueryBuilder::<MySql>::new("SELECT ");
     query.push(COLUMNS).push(SOURCE);
@@ -52,6 +53,7 @@ pub struct Menu {
 }
 
 impl Menu {
+    /// 仅返回菜单写入接口约定的字段。
     pub fn write_response(self) -> Value {
         json!({"id": self.id, "label": self.label, "labelEn": self.label_en, "type": self.kind,
                "icon": self.icon, "router": self.router, "rule": self.rule, "order": self.order,
@@ -72,6 +74,7 @@ pub struct MenuNode {
     children: Vec<MenuNode>,
 }
 
+/// 按父子关系构建菜单树，保留目录及获授权子菜单的祖先。
 fn build_tree(
     by_parent: &mut HashMap<Option<i32>, Vec<Menu>>,
     parent: Option<i32>,
@@ -96,6 +99,7 @@ fn build_tree(
     tree
 }
 
+/// 按当前用户权限构建启用的导航菜单树，排除按钮菜单。
 pub async fn list(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -139,6 +143,7 @@ pub async fn list(
     ))
 }
 
+/// 查询指定未删除菜单及关联权限，不存在时返回业务错误。
 pub async fn find(db: &mut MySqlConnection, id: i64) -> Result<Menu, ApiError> {
     let mut query = menu_query();
     query.push(" AND m.id = ").push_bind(id);
@@ -149,6 +154,7 @@ pub async fn find(db: &mut MySqlConnection, id: i64) -> Result<Menu, ApiError> {
         .ok_or(MISSING)
 }
 
+/// 校验访问权限，返回未删除的菜单详情。
 pub async fn detail(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -173,6 +179,7 @@ pub async fn detail(
     Ok(success("获取成功", menu))
 }
 
+/// 筛选菜单并补齐祖先，返回完整匹配层级及分页元数据。
 pub async fn page(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,

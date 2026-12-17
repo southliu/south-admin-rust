@@ -44,6 +44,7 @@ pub const ROLE_MISSING: ApiError = ApiError::Business("角色不存在");
 const ROLE_COLUMNS: &str =
     "id, name, description, create_at AS created_at, update_at AS updated_at";
 
+/// 查询未删除的角色，不存在时返回角色缺失的业务错误。
 pub async fn find_role(db: &mut MySqlConnection, id: i64) -> Result<RoleOption, ApiError> {
     sqlx::query_as("SELECT id, name, description FROM sys_role WHERE id = ? AND is_deleted = 0")
         .bind(id)
@@ -52,6 +53,7 @@ pub async fn find_role(db: &mut MySqlConnection, id: i64) -> Result<RoleOption, 
         .ok_or(ROLE_MISSING)
 }
 
+/// 校验访问权限，按筛选条件返回角色分页数据。
 pub async fn page(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -100,6 +102,7 @@ pub async fn page(
     Ok(success("获取成功", page.finish(items, total)))
 }
 
+/// 校验访问权限，返回未删除的角色详情。
 pub async fn detail(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -146,6 +149,7 @@ pub async fn detail(
     Ok(success("获取成功", RoleDetail { row, authorize }))
 }
 
+/// 校验访问权限，返回可用的角色列表。
 pub async fn list(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,

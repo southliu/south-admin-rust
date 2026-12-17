@@ -29,6 +29,7 @@ const DELETE: &[&str] = &["/content/article/delete"];
 const MISSING: ApiError = ApiError::Business("文章不存在");
 const COLUMNS: &str = "id, title, author, content, creator, updater, create_at AS created_at, update_at AS updated_at";
 
+/// 注册文章路由，保留现有路径和 HTTP 方法。
 pub fn configure(config: &mut web::ServiceConfig) {
     config.service(
         web::scope("/article")
@@ -72,6 +73,7 @@ struct Input {
     demo: Option<Map<String, Value>>,
 }
 
+/// 校验访问权限，按筛选条件返回文章分页数据。
 async fn page(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -94,6 +96,7 @@ async fn page(
     Ok(success("获取成功", result))
 }
 
+/// 校验访问权限，返回未删除的文章详情。
 async fn detail(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -114,6 +117,7 @@ async fn detail(
     Ok(success("获取成功", article))
 }
 
+/// 校验操作权限，在事务中创建文章并返回结果。
 async fn create(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -134,6 +138,7 @@ async fn create(
     ))
 }
 
+/// 校验操作权限，在事务中更新文章并保留约定的空值语义。
 async fn update(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -159,6 +164,7 @@ async fn update(
     Ok(success("更新成功", ()))
 }
 
+/// 校验操作权限，在事务中删除指定文章。
 async fn delete(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -174,6 +180,7 @@ async fn delete(
     Ok(success("删除成功", ()))
 }
 
+/// 校验操作权限和批量 ID，在事务中删除所选文章。
 async fn batch_delete(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,

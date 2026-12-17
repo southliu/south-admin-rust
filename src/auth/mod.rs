@@ -28,6 +28,7 @@ struct Claims {
 }
 
 impl Tokens {
+    /// 从环境变量加载签名密钥、算法和有效期，配置无效时拒绝启动。
     pub fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
         let secret = env::var("JWT_SECRET")?;
         if secret.trim().is_empty() {
@@ -62,6 +63,7 @@ impl Tokens {
         })
     }
 
+    /// 为指定用户签发含过期时间的 JWT，不在令牌中保存权限快照。
     fn issue(&self, user_id: i32) -> Result<String, ApiError> {
         let expires = (Utc::now().timestamp() as u64)
             .checked_add(self.lifetime_seconds)
@@ -80,6 +82,7 @@ impl Tokens {
         })
     }
 
+    /// 验签 Bearer JWT，并检查 subject 是有效的正整数用户 ID。
     pub fn subject(&self, request: &HttpRequest) -> Result<i32, ApiError> {
         let (_, token) = request
             .headers()
@@ -103,6 +106,7 @@ impl Tokens {
     }
 }
 
+/// 读取数据库中的当前用户状态，拒绝已删除或禁用的账号。
 pub async fn active_user(
     db: &mut MySqlConnection,
     request: &HttpRequest,
@@ -116,6 +120,7 @@ pub async fn active_user(
     Ok(user)
 }
 
+/// 验证 JWT 和当前账号状态，并按需校验数据库中的当前权限。
 pub async fn authorized_user(
     db: &mut MySqlConnection,
     tokens: &Tokens,
@@ -130,6 +135,7 @@ pub async fn authorized_user(
     Ok(user)
 }
 
+/// 汇总用户有效角色关联的菜单权限，排除软删除数据并排序去重。
 pub async fn permissions(db: &mut MySqlConnection, user_id: i32) -> Result<Vec<String>, ApiError> {
     let mut permissions = sqlx::query_scalar::<_, String>(
         "SELECT p.name FROM sys_user_role AS ur
@@ -147,6 +153,7 @@ pub async fn permissions(db: &mut MySqlConnection, user_id: i32) -> Result<Vec<S
     Ok(permissions)
 }
 
+/// 按数据库当前角色关联判断用户是否拥有 admin 角色。
 pub async fn is_admin(db: &mut MySqlConnection, user_id: i32) -> Result<bool, ApiError> {
     Ok(sqlx::query_scalar::<_, i32>(
         "SELECT r.id FROM sys_user_role ur JOIN sys_role r ON r.id = ur.role_id
@@ -158,6 +165,7 @@ pub async fn is_admin(db: &mut MySqlConnection, user_id: i32) -> Result<bool, Ap
     .is_some())
 }
 
+/// 允许管理员访问，否则检查当前权限及现有路径别名。
 pub async fn require_permission(
     db: &mut MySqlConnection,
     user_id: i32,
@@ -212,6 +220,7 @@ pub struct UserSession {
     token: Option<String>,
 }
 
+/// 构建用户、角色和权限响应；仅登录时额外附加令牌。
 async fn user_session(db: &mut MySqlConnection, user: User) -> Result<UserSession, ApiError> {
     let mut role_map = roles_for_users(db, &[user.id]).await?;
     let roles: Vec<_> = role_map
@@ -232,6 +241,7 @@ async fn user_session(db: &mut MySqlConnection, user: User) -> Result<UserSessio
     })
 }
 
+/// 校验账号密码和启用状态，返回登录令牌及当前角色权限。
 pub async fn login(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -267,6 +277,7 @@ pub async fn login(
     Ok(success("登录成功", session))
 }
 
+/// 重新验证当前身份，并从数据库刷新用户信息与权限。
 pub async fn refresh_permissions(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -278,4 +289,48 @@ pub async fn refresh_permissions(
     let session = user_session(&mut tx, user).await?;
     tx.commit().await?;
     Ok(success("获取成功", session))
+}
+
+/// 接收前端密码找回请求；短信身份验证尚未接入时拒绝修改账号密码。
+pub async fn forget_password(
+    _body: web::Json<serde_json::Map<String, serde_json::Value>>,
+) -> Result<web::Json<ApiResponse<()>>, ApiError> {
+    Err(ApiError::Business("暂未开通密码找回，请联系管理员"))
+}
+
+#[cfg(test)]
+mod tests {
+    use actix_web::{App, test};
+    use serde_json::{Value, json};
+
+    use crate::api;
+
+    /// 验证密码找回入口返回业务错误，且不将缺少身份验证的请求报告为成功。
+    #[actix_web::test]
+    async fn password_recovery_is_unavailable_without_identity_verification() {
+        let app = test::init_service(App::new().configure(api::configure)).await;
+        let request = test::TestRequest::post()
+            .uri("/system/user/forgetPassword")
+            .set_json(json!({
+                "username": "admin", "newPassword": "Newpass123", "confirmPassword": "Newpass123",
+                "phone": 13800138000_i64, "verification": 123456
+            }))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), 200);
+        let body: Value = test::read_body_json(response).await;
+        assert_eq!(
+            body,
+            json!({"code": 500, "message": "暂未开通密码找回，请联系管理员"})
+        );
+
+        let request = test::TestRequest::post()
+            .uri("/system/user/forgetPassword")
+            .set_json(json!([]))
+            .to_request();
+        let response = test::call_service(&app, request).await;
+        assert_eq!(response.status().as_u16(), 422);
+        let body: Value = test::read_body_json(response).await;
+        assert_eq!(body["code"], 422);
+    }
 }

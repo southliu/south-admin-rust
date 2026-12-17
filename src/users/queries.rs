@@ -25,6 +25,7 @@ pub struct User {
 }
 
 impl User {
+    /// 优先使用非空姓名，缺省时使用用户名作为操作人显示名称。
     pub fn display_name(&self) -> &str {
         self.name
             .as_deref()
@@ -42,6 +43,7 @@ pub struct UserOption {
     phone: Option<String>,
 }
 
+/// 校验访问权限，返回可用的用户列表。
 pub async fn list(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -61,6 +63,7 @@ pub async fn list(
     Ok(success("获取成功", users))
 }
 
+/// 查询指定未删除用户的基础信息，不读取密码哈希。
 pub async fn find_user(db: &mut MySqlConnection, id: i64) -> Result<Option<User>, sqlx::Error> {
     sqlx::query_as("SELECT id, username, name, phone, email, status FROM sys_user WHERE id = ? AND is_deleted = 0")
         .bind(id)
@@ -74,6 +77,7 @@ pub struct Role {
     pub name: String,
 }
 
+/// 批量查询用户的有效角色关联，避免逐用户查询。
 pub async fn roles_for_users(
     db: &mut MySqlConnection,
     user_ids: &[i32],
@@ -104,6 +108,7 @@ pub async fn roles_for_users(
     Ok(roles)
 }
 
+/// 为用户查询添加软删除条件和绑定参数的模糊筛选。
 fn user_filters(query: &mut QueryBuilder<MySql>, filters: &HashMap<String, String>) {
     query.push(" WHERE is_deleted = 0");
     for column in ["username", "email", "phone"] {
@@ -117,6 +122,7 @@ fn user_filters(query: &mut QueryBuilder<MySql>, filters: &HashMap<String, Strin
     }
 }
 
+/// 解析用户分页参数及兼容别名，默认每页二十条。
 fn pagination(query: &HashMap<String, String>) -> Result<Pagination, ApiError> {
     Pagination::parse(
         query.get("page"),
@@ -156,6 +162,7 @@ pub struct UserDetail {
     roles: Vec<Role>,
 }
 
+/// 校验访问权限，返回未删除的用户详情。
 pub async fn detail(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -203,6 +210,7 @@ pub async fn detail(
     ))
 }
 
+/// 校验访问权限，按筛选条件返回用户分页数据。
 pub async fn page(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -274,6 +282,7 @@ pub async fn page(
 mod tests {
     use super::*;
 
+    /// 验证用户分页默认值、参数别名及重复参数取最后值的约定。
     #[test]
     fn pagination_keeps_defaults_aliases_and_the_last_value() {
         for (input, expected) in [
@@ -287,6 +296,7 @@ mod tests {
         }
     }
 
+    /// 验证页码和每页条数同时非法时能报告两个字段。
     #[test]
     fn pagination_reports_both_invalid_fields() {
         let query = web::Query::from_query("page=0&pageSize=201").unwrap();

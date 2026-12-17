@@ -13,6 +13,7 @@ pub struct Entry {
     pub latency: i64,
 }
 
+/// 使用调用方连接或事务写入脱敏后的日志和服务端时间。
 pub async fn insert<'e>(
     db: impl Executor<'e, Database = MySql>,
     entry: Entry,

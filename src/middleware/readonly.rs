@@ -14,6 +14,7 @@ use crate::api::ApiError;
 pub struct ReadOnly(pub bool);
 
 impl ReadOnly {
+    /// 读取并校验只读模式开关，未设置时默认关闭。
     pub fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
         match env::var("READONLY_ENABLED") {
             Ok(value) => Ok(Self(value.trim().parse::<i64>()? == 1)),
@@ -23,6 +24,7 @@ impl ReadOnly {
     }
 }
 
+/// 只读模式下允许查询及登录，拒绝其余写请求并返回业务错误。
 pub async fn enforce(
     mode: web::Data<ReadOnly>,
     request: ServiceRequest,

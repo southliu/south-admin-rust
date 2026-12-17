@@ -40,6 +40,7 @@ pub struct Authorization {
     default_checked_keys: Vec<String>,
 }
 
+/// 解析并去重逗号分隔的角色 ID，仅接受 MySQL INT 范围内的正整数。
 fn parse_role_ids(value: &str) -> Result<Vec<i32>, ApiError> {
     let mut ids = BTreeSet::new();
     for part in value.split(',').map(str::trim) {
@@ -56,6 +57,7 @@ fn parse_role_ids(value: &str) -> Result<Vec<i32>, ApiError> {
     Ok(ids.into_iter().collect())
 }
 
+/// 查询指定角色的菜单授权，非管理员只能读取自己持有的角色。
 async fn requested_grants(
     db: &mut MySqlConnection,
     role_ids: &[i32],
@@ -91,6 +93,7 @@ async fn requested_grants(
     Ok(granted)
 }
 
+/// 构建授权选择树，隐藏不可见叶子并保留可见节点的祖先。
 fn build_tree(
     by_parent: &mut HashMap<Option<i32>, Vec<Menu>>,
     parent: Option<i32>,
@@ -115,6 +118,7 @@ fn build_tree(
     tree
 }
 
+/// 校验角色访问资格，返回可选菜单树及当前授权勾选项。
 pub async fn get(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -170,6 +174,7 @@ pub async fn get(
     ))
 }
 
+/// 限制非管理员授予的菜单范围，拒绝操作者未持有的权限。
 pub async fn require_owned_menus(
     db: &mut MySqlConnection,
     actor: i32,
@@ -201,6 +206,7 @@ pub async fn require_owned_menus(
 mod tests {
     use super::*;
 
+    /// 验证角色 ID 查询拒绝空值、符号和溢出值，并按数值去重。
     #[test]
     fn role_id_query_only_accepts_positive_mysql_ids() {
         assert_eq!(parse_role_ids("2, 01,2").unwrap(), [1, 2]);

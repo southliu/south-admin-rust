@@ -5,6 +5,7 @@ pub(crate) mod storage;
 
 use actix_web::web;
 
+/// 注册日志路由，保留现有路径和 HTTP 方法。
 pub fn configure(config: &mut web::ServiceConfig) {
     config.service(
         web::scope("/log")

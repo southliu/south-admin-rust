@@ -24,6 +24,7 @@ const ID_CHUNK_SIZE: usize = 1000;
 const USER_MISSING: ApiError = ApiError::Business("用户不存在");
 const USERNAME_TAKEN: ApiError = ApiError::Business("用户名已存在");
 
+/// 按 ID 顺序锁定操作者和目标用户，再验证账号状态及操作权限。
 async fn begin_write(
     db: &MySqlPool,
     request: &HttpRequest,
@@ -51,6 +52,7 @@ async fn begin_write(
     Ok(tx)
 }
 
+/// 将 ID 列表作为绑定参数写入 SQL 的 IN 条件。
 fn push_ids(query: &mut QueryBuilder<MySql>, ids: &[i64]) {
     query.push("(");
     let mut list = query.separated(", ");
@@ -60,6 +62,7 @@ fn push_ids(query: &mut QueryBuilder<MySql>, ids: &[i64]) {
     query.push(")");
 }
 
+/// 解析用户路径 ID，失败时返回对应字段的校验错误。
 fn request_id(value: &str) -> Result<i64, ApiError> {
     integer_text(value).parse().map_err(|_| {
         ApiError::Validation(
@@ -69,6 +72,7 @@ fn request_id(value: &str) -> Result<i64, ApiError> {
     })
 }
 
+/// 检查目标用户集合是否包含仍有效的管理员账号。
 async fn contains_admin(db: &mut MySqlConnection, ids: &[i64]) -> Result<bool, ApiError> {
     for chunk in ids.chunks(ID_CHUNK_SIZE) {
         let mut query = QueryBuilder::<MySql>::new(
@@ -91,6 +95,7 @@ async fn contains_admin(db: &mut MySqlConnection, ids: &[i64]) -> Result<bool, A
     Ok(false)
 }
 
+/// 保护管理员账号，并限制非管理员分配自己未持有的角色。
 async fn validate_grant(
     db: &mut MySqlConnection,
     actor: i32,
@@ -120,6 +125,7 @@ async fn validate_grant(
     Ok(())
 }
 
+/// 检查用户名唯一性，更新时允许保留当前账号的用户名。
 async fn check_username(
     db: &mut MySqlConnection,
     username: &str,
@@ -135,6 +141,7 @@ async fn check_username(
     Ok(())
 }
 
+/// 将用户名唯一约束冲突转换为业务错误。
 fn username_error(error: sqlx::Error) -> ApiError {
     if error
         .as_database_error()
@@ -146,6 +153,7 @@ fn username_error(error: sqlx::Error) -> ApiError {
     }
 }
 
+/// 在当前事务中全量替换用户与角色的关联。
 async fn replace_roles(
     db: &mut MySqlConnection,
     id: i64,
@@ -166,6 +174,7 @@ async fn replace_roles(
     Ok(())
 }
 
+/// 分批软删除用户，同时写入删除时间和修改时间。
 async fn soft_delete(db: &mut MySqlConnection, ids: &[i64]) -> Result<(), ApiError> {
     let now = Local::now().naive_local();
     for chunk in ids.chunks(ID_CHUNK_SIZE) {
@@ -182,6 +191,7 @@ async fn soft_delete(db: &mut MySqlConnection, ids: &[i64]) -> Result<(), ApiErr
     Ok(())
 }
 
+/// 校验操作权限，在事务中创建用户并返回结果。
 pub async fn create(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -214,6 +224,7 @@ pub async fn create(
     Ok(success("创建成功", user))
 }
 
+/// 校验操作权限，在事务中更新用户并保留约定的空值语义。
 pub async fn update(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -258,6 +269,7 @@ pub async fn update(
     Ok(success("更新成功", user))
 }
 
+/// 校验操作权限，在事务中删除指定用户。
 pub async fn delete(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -274,6 +286,7 @@ pub async fn delete(
     Ok(success("删除成功", ()))
 }
 
+/// 校验操作权限和批量 ID，在事务中删除所选用户。
 pub async fn batch_delete(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -297,6 +310,7 @@ pub async fn batch_delete(
     Ok(success("批量删除成功", ()))
 }
 
+/// 验证旧密码和确认密码，在事务中更新当前用户的 bcrypt 哈希。
 pub async fn update_password(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,

@@ -4,6 +4,7 @@ use crate::api::ApiError;
 
 const MAX_PASSWORD_BYTES: usize = 72;
 
+/// 在阻塞任务中校验 bcrypt 密码，拒绝超过 72 字节的输入。
 pub async fn verify(password: String, hash: String) -> Result<bool, ApiError> {
     // Python bcrypt rejects passwords longer than 72 UTF-8 bytes.
     if password.len() > MAX_PASSWORD_BYTES {
@@ -17,6 +18,7 @@ pub async fn verify(password: String, hash: String) -> Result<bool, ApiError> {
         })
 }
 
+/// 校验密码字节长度，并在阻塞任务中计算 bcrypt 哈希。
 pub async fn hash(password: String) -> Result<String, ApiError> {
     if password.len() > MAX_PASSWORD_BYTES {
         return Err(ApiError::Business("密码不能超过 72 字节"));

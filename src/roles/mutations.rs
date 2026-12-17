@@ -32,6 +32,7 @@ struct RoleInput {
 }
 
 impl RoleInput {
+    /// 按数据库字段长度校验角色名称和描述。
     fn validate(&self) -> Result<(), ApiError> {
         if self.name.chars().nth(50).is_some() {
             return Err(ApiError::Validation("body.name: 最多允许 50 个字符".into()));
@@ -56,6 +57,7 @@ struct SaveAuthorization {
     menu_ids: Vec<Integer>,
 }
 
+/// 锁定操作者及相关角色，在事务中重新验证账号状态和操作权限。
 async fn begin_write(
     db: &MySqlPool,
     request: &HttpRequest,
@@ -93,6 +95,7 @@ async fn begin_write(
     Ok(tx)
 }
 
+/// 解析角色路径 ID，失败时返回对应字段的校验错误。
 fn request_id(value: &str) -> Result<i64, ApiError> {
     integer_text(value).parse().map_err(|_| {
         ApiError::Validation(
@@ -102,6 +105,7 @@ fn request_id(value: &str) -> Result<i64, ApiError> {
     })
 }
 
+/// 保护管理员角色，并限制非管理员的角色名称与菜单授权范围。
 async fn validate_grant(
     db: &mut MySqlConnection,
     actor: i32,
@@ -138,6 +142,7 @@ async fn validate_grant(
     require_owned_menus(db, actor, requested).await
 }
 
+/// 将角色名唯一约束冲突转换为业务错误。
 fn name_error(error: sqlx::Error) -> ApiError {
     if error
         .as_database_error()
@@ -149,6 +154,7 @@ fn name_error(error: sqlx::Error) -> ApiError {
     }
 }
 
+/// 在当前事务中全量替换角色与菜单的关联。
 async fn replace_menus(
     db: &mut MySqlConnection,
     id: i64,
@@ -169,6 +175,7 @@ async fn replace_menus(
     Ok(())
 }
 
+/// 校验操作权限，在事务中创建角色并返回结果。
 pub async fn create(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -195,6 +202,7 @@ pub async fn create(
     Ok(success("创建成功", role))
 }
 
+/// 校验操作权限，在事务中更新角色并保留约定的空值语义。
 pub async fn update(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -231,6 +239,7 @@ pub async fn update(
     Ok(success("更新成功", role))
 }
 
+/// 校验操作权限，在事务中删除指定角色。
 pub async fn delete(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -252,6 +261,7 @@ pub async fn delete(
     Ok(success("删除成功", ()))
 }
 
+/// 验证角色授权边界，在事务中全量替换所选角色的菜单授权。
 pub async fn save_authorization(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
