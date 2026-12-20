@@ -1,5 +1,3 @@
-use std::env;
-
 use actix_web::{
     Error, ResponseError,
     body::{BoxBody, MessageBody},
@@ -11,18 +9,8 @@ use actix_web::{
 
 use crate::api::ApiError;
 
+/// 只读模式开关，由 config.yaml 的 readonly.enabled 决定。
 pub struct ReadOnly(pub bool);
-
-impl ReadOnly {
-    /// 读取并校验只读模式开关，未设置时默认关闭。
-    pub fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
-        match env::var("READONLY_ENABLED") {
-            Ok(value) => Ok(Self(value.trim().parse::<i64>()? == 1)),
-            Err(env::VarError::NotPresent) => Ok(Self(false)),
-            Err(error) => Err(error.into()),
-        }
-    }
-}
 
 /// 只读模式下允许查询及登录，拒绝其余写请求并返回业务错误。
 pub async fn enforce(

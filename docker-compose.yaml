@@ -1,0 +1,15 @@
+services:
+  south-admin-rust:
+    image: south-admin-rust:v1
+    container_name: south-admin-rust
+    restart: always
+    ports:
+      - "127.0.0.1:8000:8000"
+    volumes:
+      - /home/south-admin-rust/config.yaml:/app/config.yaml:ro
+    networks:
+      - app-net
+
+networks:
+  app-net:
+    external: true

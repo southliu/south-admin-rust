@@ -1,6 +1,13 @@
+# 数据库配置
 database:
-  host: '127.0.0.1'
-  port: 3306
-  username: 'root'
-  password: 'your_password'
-  database: 'south_admin'
+  url: "mysql+aiomysql://root:your_password@localhost:3306/south_admin?charset=utf8mb4"
+
+# JWT 配置
+jwt:
+  secret_key: "your-secret-key-here"
+  algorithm: "HS256"
+  access_token_expire_minutes: 1440
+
+# 只读模式：为 1 时整个系统除登录外的非 GET 请求全部拒绝；为其他值（如 0）时不生效
+readonly:
+  enabled: 0

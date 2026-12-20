@@ -27,12 +27,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let address: SocketAddr = env::var("BIND_ADDR")
         .unwrap_or_else(|_| "127.0.0.1:8000".to_owned())
         .parse()?;
-    let tokens = web::Data::new(auth::Tokens::from_env()?);
-    let read_only = web::Data::new(readonly::ReadOnly::from_env()?);
+    let tokens = web::Data::new(auth::Tokens::new(&config.jwt)?);
+    let read_only = web::Data::new(readonly::ReadOnly(config.readonly.is_enabled()));
+    // 连接串在加载配置时已校验，这里解析不会失败。
+    let options = config.database.connect_options()?;
     let pool = web::Data::new(
         MySqlPoolOptions::new()
             .max_connections(20)
-            .connect_with(config.database.connect_options())
+            .connect_with(options)
             .await
             .map_err(|_| io::Error::other("数据库连接失败，请检查 config.yaml 和 MySQL 服务"))?,
     );

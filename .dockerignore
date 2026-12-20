@@ -1,0 +1,6 @@
+target
+.git
+config.yaml
+.env
+*.tar
+*.tar.gz

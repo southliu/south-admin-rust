@@ -1,4 +1,4 @@
-use std::{env, io};
+use std::io;
 
 use actix_web::{HttpRequest, http::header, web};
 use chrono::Utc;
@@ -8,6 +8,7 @@ use sqlx::{FromRow, MySqlConnection, MySqlPool};
 
 use crate::{
     api::{ApiError, ApiResponse, success},
+    config::Jwt,
     middleware::audit::record_username,
     users::{User, find_user, roles_for_users},
 };
@@ -28,27 +29,26 @@ struct Claims {
 }
 
 impl Tokens {
-    /// 从环境变量加载签名密钥、算法和有效期，配置无效时拒绝启动。
-    pub fn from_env() -> Result<Self, Box<dyn std::error::Error>> {
-        let secret = env::var("JWT_SECRET")?;
-        if secret.trim().is_empty() {
-            return Err(io::Error::other("JWT_SECRET 必须有值").into());
-        }
-        let algorithm = match env::var("JWT_ALGORITHM").as_deref() {
-            Ok("HS256") | Err(env::VarError::NotPresent) => Algorithm::HS256,
-            Ok("HS384") => Algorithm::HS384,
-            Ok("HS512") => Algorithm::HS512,
-            _ => return Err(io::Error::other("JWT_ALGORITHM 必须是 HS256、HS384 或 HS512").into()),
+    /// 用配置中的签名密钥、算法和有效期构造实例，配置无效时拒绝启动。
+    pub fn new(jwt: &Jwt) -> Result<Self, Box<dyn std::error::Error>> {
+        let algorithm = match jwt.algorithm.as_str() {
+            "HS256" => Algorithm::HS256,
+            "HS384" => Algorithm::HS384,
+            "HS512" => Algorithm::HS512,
+            _ => {
+                return Err(io::Error::other(
+                    "config.yaml 中 jwt.algorithm 必须是 HS256、HS384 或 HS512",
+                )
+                .into());
+            }
         };
-        let minutes = match env::var("JWT_EXPIRE_MINUTES") {
-            Ok(value) => value.parse::<u64>()?,
-            Err(env::VarError::NotPresent) => 1440,
-            Err(error) => return Err(error.into()),
-        };
-        let lifetime_seconds = minutes
+        let lifetime_seconds = jwt
+            .access_token_expire_minutes
             .checked_mul(60)
             .filter(|seconds| *seconds > 0)
-            .ok_or_else(|| io::Error::other("JWT_EXPIRE_MINUTES 必须是有效的正整数"))?;
+            .ok_or_else(|| {
+                io::Error::other("config.yaml 中 jwt.access_token_expire_minutes 必须是正整数")
+            })?;
 
         let mut validation = Validation::new(algorithm);
         validation.leeway = 0;
@@ -56,8 +56,8 @@ impl Tokens {
         validation.set_required_spec_claims(&["exp", "sub"]);
 
         Ok(Self {
-            encoding_key: EncodingKey::from_secret(secret.as_bytes())?,
-            decoding_key: DecodingKey::from_secret(secret.as_bytes())?,
+            encoding_key: EncodingKey::from_secret(jwt.secret_key.as_bytes())?,
+            decoding_key: DecodingKey::from_secret(jwt.secret_key.as_bytes())?,
             validation,
             lifetime_seconds,
         })
@@ -300,10 +300,16 @@ pub async fn forget_password(
 
 #[cfg(test)]
 mod tests {
-    use actix_web::{App, test};
+    use actix_web::{App, http::header, test};
+    use chrono::Utc;
+    use jsonwebtoken::{Algorithm, DecodingKey, Validation, decode};
     use serde_json::{Value, json};
 
-    use crate::api;
+    use super::{Claims, Tokens};
+    use crate::{
+        api::{self, ApiError},
+        config::Jwt,
+    };
 
     /// 验证密码找回入口返回业务错误，且不将缺少身份验证的请求报告为成功。
     #[actix_web::test]
@@ -332,5 +338,54 @@ mod tests {
         assert_eq!(response.status().as_u16(), 422);
         let body: Value = test::read_body_json(response).await;
         assert_eq!(body["code"], 422);
+    }
+
+    /// 验证令牌由配置中的签名密钥签发和校验，换用其他密钥的实例无法验签。
+    #[actix_web::test]
+    async fn tokens_are_signed_with_the_configured_secret() {
+        let jwt = |secret_key: &str| Jwt {
+            secret_key: secret_key.to_owned(),
+            ..Jwt::default()
+        };
+        let tokens = Tokens::new(&jwt("configured-secret")).unwrap();
+        let token = tokens.issue(7).unwrap();
+        let request = test::TestRequest::get()
+            .insert_header((header::AUTHORIZATION, format!("Bearer {token}")))
+            .to_http_request();
+        assert_eq!(tokens.subject(&request).unwrap(), 7);
+
+        let other = Tokens::new(&jwt("another-secret")).unwrap();
+        assert!(matches!(
+            other.subject(&request),
+            Err(ApiError::Unauthenticated)
+        ));
+    }
+
+    /// 验证令牌的算法和有效期取自配置，不支持的算法或非正的有效期拒绝启动。
+    #[actix_web::test]
+    async fn tokens_follow_the_configured_algorithm_and_lifetime() {
+        let jwt = Jwt {
+            secret_key: "configured-secret".to_owned(),
+            algorithm: "HS512".to_owned(),
+            access_token_expire_minutes: 5,
+        };
+        let tokens = Tokens::new(&jwt).unwrap();
+        let token = tokens.issue(7).unwrap();
+        let validation = Validation::new(Algorithm::HS512);
+        let key = DecodingKey::from_secret(b"configured-secret").unwrap();
+        let claims = decode::<Claims>(&token, &key, &validation).unwrap().claims;
+        let remaining_seconds = claims.exp as i64 - Utc::now().timestamp();
+        assert!((280..=300).contains(&remaining_seconds));
+
+        let unsupported = Jwt {
+            algorithm: "RS256".to_owned(),
+            ..Jwt::default()
+        };
+        assert!(Tokens::new(&unsupported).is_err());
+        let never_expires = Jwt {
+            access_token_expire_minutes: 0,
+            ..Jwt::default()
+        };
+        assert!(Tokens::new(&never_expires).is_err());
     }
 }

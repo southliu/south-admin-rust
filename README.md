@@ -25,59 +25,12 @@ cargo --version
 
 `rustc --version` 应显示 `1.99.1`。项目通过 `rust-toolchain.toml` 固定版本，在项目目录执行 Cargo 命令时会自动使用它。
 
-### 2. 准备 MySQL 数据库
+### 2. 启动服务
 
-先确认 MySQL 已启动，并准备好连接地址、端口、用户名、密码和数据库名。没有安装 MySQL 时，按 [MySQL 官方 Windows 安装说明](https://dev.mysql.com/doc/refman/8.4/en/windows-installation.html) 完成安装。
-
-数据库中需要已有 South Admin 的表和登录账号，例如 `sys_user`、`sys_role`、`sys_menu` 和 `sys_log`。服务启动时会自动执行 `migrations/` 中尚未应用的 SQL 文件；当前尚未提供业务表初始化迁移，因此首次使用仍需准备表和账号。服务不会自动创建数据库或添加默认账号。
-
-- 已有可用的 South Admin 数据库：直接进入第 3 步，填写它的连接信息。
-- 第一次使用、只有空库：先完成文末的[首次初始化数据库](#首次初始化数据库)，再回到第 3 步。
-
-### 3. 配置数据库连接
-
-在 PowerShell 中执行以下命令。已有 `config.yaml` 时保留原文件：
+在 PowerShell 中执行：
 
 ```powershell
 cd D:\case\south-admin-rust
-if (-not (Test-Path config.yaml)) {
-    Copy-Item config.example.yaml config.yaml
-}
-notepad config.yaml
-```
-
-在记事本中填写实际的数据库连接信息，保存后关闭：
-
-```yaml
-database:
-  host: '127.0.0.1'
-  port: 3306
-  username: 'root'
-  password: 'your_password'
-  database: 'south_admin'
-```
-
-| 字段 | 如何填写 |
-| --- | --- |
-| `host` | MySQL 所在电脑的地址，本机通常为 `127.0.0.1` |
-| `port` | MySQL 端口，通常为 `3306` |
-| `username` | MySQL 登录用户名，例如 `root`，与后台页面的登录账号不同 |
-| `password` | 上面这个 MySQL 用户的实际密码 |
-| `database` | 已准备好表和账号的数据库名称，例如 `south_admin` |
-
-保留 YAML 缩进，使用空格，不要使用 Tab。密码按原值填写，不需要 URL 编码；如果含单引号，用两个连续单引号表示，例如 `password: 'it''s-a-password'`。空密码写成 `password: ''`。
-
-数据库连接只从当前运行目录的 `config.yaml` 读取。该文件已加入 Git 忽略规则，供本机使用；配置模板是 `config.example.yaml`。
-
-### 4. 设置登录密钥并启动
-
-JWT 密钥用于签发和校验登录凭证。数据库账号密码在 `config.yaml` 中配置，JWT 密钥单独在 PowerShell 中设置。
-
-先准备一段至少 32 个字符的随机字符串并妥善保存，替换下面的示例密钥，然后在**同一个 PowerShell 窗口**执行：
-
-```powershell
-cd D:\case\south-admin-rust
-$env:JWT_SECRET = 'replace-this-with-your-own-random-secret-at-least-32-characters'
 cargo run --locked
 ```
 
@@ -93,205 +46,112 @@ South Admin API listening on http://127.0.0.1:8000
 
 保持该窗口打开。需要停止服务时，在窗口中按 `Ctrl+C`。修改 `config.yaml` 后也需要停止并重新启动服务。
 
-### 5. 检查服务是否可用
-
-在浏览器中打开 [http://127.0.0.1:8000/](http://127.0.0.1:8000/)，应看到：
-
-```json
-{"message":"Hello World"}
-```
-
-这是后端接口响应。后台管理页面需要另外启动前端项目，见下方说明。当前服务未提供 `/docs` 或 `/redoc` 文档页面。
-
-要检查账号能否登录，另开一个 PowerShell 窗口，填写数据库中已有的后台账号和密码：
+### 3. 打包命令
 
 ```powershell
-$body = @{
-    username = 'admin'
-    password = 'admin123'
-} | ConvertTo-Json
-
-$result = Invoke-RestMethod -Method Post `
-    -Uri 'http://127.0.0.1:8000/system/user/login' `
-    -ContentType 'application/json; charset=utf-8' `
-    -Body $body
-
-$result.code
-$result.message
+cargo build --release --locked
 ```
 
-登录成功时，业务码为 `200`，消息为“登录成功”。`admin` / `admin123` 仅适用于完成下方初始化和密码设置的示例账号；已有数据库请使用实际账号。根路径访问成功只表示服务在运行，登录检查还会验证账号及相关表是否可用。
+产物：target/release/south-admin-rust
 
-`POST /system/user/forgetPassword` 接收前端密码找回请求。当前尚未开通短信身份验证，接口返回 HTTP 200、业务码 `500` 和“暂未开通密码找回，请联系管理员”，不会修改密码。已登录用户可通过修改密码功能更新自己的密码。
+## 部署到服务器
 
-### 6. 下次如何启动
+服务器上不需要源码，只上传镜像文件、`docker-compose.yaml` 和 `config.yaml`。在本机构建镜像并导出，上传后在服务器加载运行；服务器需安装 Docker 和 Compose 插件。
 
-环境和数据库只需准备一次。下次打开 PowerShell，进入项目目录，设置**之前保存的同一个 JWT 密钥**并启动即可：
+### 1. 本地构建并导出镜像
 
-```powershell
-cd D:\case\south-admin-rust
-$env:JWT_SECRET = '填写之前保存的 JWT 密钥'
-cargo run --locked
+在项目根目录执行。先删除上次导出的文件，文件不存在时不报错；删除命令按所用终端选择一条，删掉另一条：
+
+```shell
+# macOS / Linux
+rm -f south-admin-rust-v1.tar
+# PowerShell
+Remove-Item south-admin-rust-v1.tar -ErrorAction SilentlyContinue
+
+docker build --platform linux/amd64 -t south-admin-rust:v1 .
+docker image inspect south-admin-rust:v1 --format '{{.Os}}/{{.Architecture}}'
+docker save south-admin-rust:v1 -o south-admin-rust-v1.tar
 ```
 
-环境变量只对当前 PowerShell 窗口及其启动的进程生效，新窗口需要重新设置。更换 JWT 密钥后，旧密钥签发的登录凭证会失效，需要重新登录。
+先删除再构建，构建失败时就不会留下旧文件，避免把旧文件误传到服务器。
 
-## 启动前端页面（可选）
+上面的构建命令对应 x86_64 服务器（在服务器执行 `uname -m` 显示 `x86_64`）。在 Apple 芯片的 Mac 上这是模拟编译，耗时明显更长；`--build-arg` 指定国内镜像源，避免因访问 crates.io 太慢而失败。
 
-配套前端位于 `D:\case\south-admin-react`。先按[前端项目说明](../south-admin-react/README.md)准备 Node.js 和 pnpm，再另开一个 PowerShell 窗口执行：
+**构建失败时不要继续导出。** 构建报错（例如 `exit code: 101`、`failed to solve`）后，标签仍指向旧镜像，这时执行 `docker save` 导出的就是旧镜像。`docker image inspect` 那一行必须显示 `linux/amd64` 才能导出。服务器是 ARM 架构时，去掉 `--platform linux/amd64`，并确认显示的是 `linux/arm64`。
 
-```powershell
-cd D:\case\south-admin-react
-pnpm install
-pnpm dev
+导出的镜像文件约 35 MB。
+
+### 2. 服务器加载镜像
+
+将 `south-admin-rust-v1.tar` 上传到服务器 `/home/`，然后加载：
+
+```bash
+docker load -i /home/south-admin-rust-v1.tar
+docker images | grep south-admin-rust
 ```
 
-浏览器打开前端终端显示的地址，当前默认端口为 `7000`。前端开发配置通过 `/api` 将请求转发到 `http://127.0.0.1:8000`，转发时去掉 `/api` 前缀；后端需保持运行。
+### 3. 准备配置文件和网络
 
-## 首次初始化数据库
+将本仓库的 `docker-compose.yaml` 上传到服务器 `/home/south-admin-rust/`，并在同一目录准备 `config.yaml`。配置格式与 FastAPI 项目一致，可以直接沿用它的 `config.yaml`，写法参考 `config.example.yaml`：
 
-已有可用数据库时跳过本节。本节仅用于新建的本地开发库：示例数据脚本会清空并重建用户、角色、菜单等数据，不能对已有业务数据的数据库执行。
+- `database.url`：数据库连接串，形如 `mysql+aiomysql://用户名:密码@主机:端口/库名`。密码中的 `@`、`#`、`/` 等 URL 保留字符需要百分号编码；数据库也是 `app-net` 网络中的容器时，主机名填该容器名。
+- `jwt.secret_key`：登录凭证的签名密钥，不能为空。`algorithm` 支持 `HS256`、`HS384`、`HS512`，`access_token_expire_minutes` 是凭证有效时长（分钟），这两项省略时分别为 `HS256` 和 `1440`。
+- `readonly.enabled`：只读模式开关，见下文。
 
-当前 Rust 仓库未包含建表脚本，首次初始化需要借助同级的 `D:\case\south-admin-fastApi` 项目创建表，再导入它的示例数据。该项目只在初始化时使用，之后可以单独运行 Rust 服务。
+只读模式由 `readonly.enabled` 控制，写法与 FastAPI 项目一致：设为 `1` 时只允许登录和查询，其余写请求返回 HTTP 200 和业务码 `500`；为其他值或省略该段时不生效。修改后重启服务生效。
 
-### 1. 创建空数据库
+`app-net` 使用现有外部网络，Compose 不负责创建或删除它；若网络尚不存在，先执行：
 
-打开 MySQL 安装时提供的命令行客户端，或在能找到 `mysql` 命令的 PowerShell 中执行：
-
-```powershell
-mysql -h 127.0.0.1 -P 3306 -u root -p
+```bash
+docker network create app-net
 ```
 
-根据提示输入 MySQL 密码。进入 `mysql>` 后执行以下 SQL：
+### 4. 启动服务
 
-```sql
-CREATE DATABASE south_admin CHARACTER SET utf8mb4;
-EXIT;
+```bash
+cd /home/south-admin-rust
+test -f config.yaml
+docker compose config --quiet
+docker compose up -d
+
+# 查看容器状态和日志
+docker compose ps
+docker compose logs --tail=100 south-admin-rust
+
+# 校验服务，应返回 {"message":"Hello World"}
+curl http://127.0.0.1:8000/
 ```
 
-如果提示数据库已存在，先确认它的用途和数据，不要继续向它导入示例数据。使用其他库名时，将本节及 `config.yaml` 中的 `south_admin` 一并替换。
+容器内服务监听 `0.0.0.0:8000`，宿主机只映射到 `127.0.0.1:8000`，对外访问统一经过 Nginx。
 
-### 2. 创建表
+### 5. 更新与日常管理
 
-按照 [uv 官方安装说明](https://docs.astral.sh/uv/getting-started/installation/) 安装 uv。Windows 也可以在 PowerShell 中执行：
+更新时重新构建、导出并加载镜像，再在部署目录执行 `docker compose up -d`。修改 `config.yaml` 后执行 `docker compose restart south-admin-rust`。
 
-```powershell
-winget install --id=astral-sh.uv -e
+```bash
+# 实时查看日志
+docker compose logs -f south-admin-rust
+
+# 停止并删除 Compose 容器，保留外部 app-net 网络和宿主机配置文件
+docker compose down
 ```
 
-安装后重新打开 PowerShell，进入 FastAPI 项目并安装它需要的 Python 和依赖：
+### 6. 配置 Nginx
 
-```powershell
-cd D:\case\south-admin-fastApi
-uv python install 3.14
-uv sync
-if (-not (Test-Path config.yaml)) {
-    Copy-Item config.yaml.example config.yaml
+Nginx 容器在 `app-net` 网络中时，上游地址使用 `south-admin-rust:8000`。前端生产包的接口地址是 `/api`，而 Rust 服务的路由不带 `/api` 前缀，转发时需要去掉：
+
+```nginx
+location /api/ {
+    proxy_pass http://south-admin-rust:8000/;
+    proxy_set_header Host $host;
+    proxy_set_header X-Forwarded-Proto $scheme;
 }
-notepad config.yaml
 ```
 
-在该项目的配置文件中，将 `database.url` 改为刚创建的数据库连接，保留模板的其他配置，例如：
-
-```yaml
-database:
-  url: "mysql+aiomysql://root:your_password@127.0.0.1:3306/south_admin?charset=utf8mb4"
+```bash
+docker exec nginx-app nginx -t
+docker exec nginx-app nginx -s reload
 ```
-
-这里填写的是 FastAPI 项目的连接串，密码中的 `@`、`#`、`/` 等 URL 保留字符需要百分号编码。Rust 项目的 `config.yaml` 仍按第 3 步使用独立字段填写密码原值。
-
-保存后，在 FastAPI 项目目录执行建表命令：
-
-```powershell
-uv run python -c "import asyncio; from core.database import create_tables; asyncio.run(create_tables())"
-```
-
-命令正常结束后继续下一步，无需启动 FastAPI 服务。
-
-### 3. 导入示例账号和菜单
-
-重新连接 MySQL：
-
-```powershell
-mysql -h 127.0.0.1 -P 3306 -u root -p --default-character-set=utf8mb4 south_admin
-```
-
-在 `mysql>` 中执行，路径使用正斜杠：
-
-```sql
-SOURCE D:/case/south-admin-fastApi/database/init.sql;
-SELECT username FROM sys_user;
-EXIT;
-```
-
-导入成功后应能查询到 `admin` 和 `user1`。
-
-### 4. 设置示例账号密码
-
-在刚初始化的开发库中，将两个示例账号的密码设置为 `admin123`。在 PowerShell 中执行，连接信息使用上一步 FastAPI 项目的 `config.yaml`：
-
-```powershell
-cd D:\case\south-admin-fastApi
-@'
-import bcrypt
-from sqlalchemy import text
-from config.database import sync_engine
-
-password_hash = bcrypt.hashpw(b"admin123", bcrypt.gensalt()).decode()
-with sync_engine.begin() as connection:
-    connection.execute(
-        text("UPDATE sys_user SET password = :password WHERE username IN ('admin', 'user1')"),
-        {"password": password_hash},
-    )
-sync_engine.dispose()
-print("Example account passwords configured")
-'@ | uv run python -
-```
-
-看到 `Example account passwords configured` 后，回到[配置数据库连接](#3-配置数据库连接)继续操作。正式使用前请修改示例账号密码。
-
-## 添加数据库字段
-
-新增字段需要同时修改 Rust 代码和数据库迁移文件。SQLx 会自动执行迁移 SQL，不会根据结构体推断数据库结构。
-
-例如，要给用户添加一个允许为空的昵称字段：
-
-1. 在 `migrations/` 新建 `202612160001_add_user_nickname.sql`，保存为 UTF-8（无 BOM）编码和 LF 换行，内容为：
-
-   ```sql
-   ALTER TABLE sys_user ADD COLUMN nickname VARCHAR(100) NULL;
-   ```
-
-2. 在对应 Rust 数据结构中添加 `nickname: Option<String>`，并同步调整相关查询、新增和编辑代码。
-3. 执行 `cargo run --locked` 重新编译并启动，程序会先执行这份 SQL，再开始提供接口。
-
-以上仅为示例，当前项目没有添加昵称字段。文件名开头是唯一的版本号，后续迁移使用比已有版本更大的数字，例如 `202612160002_说明.sql`。
-
-已经成功执行的迁移文件不要修改、重命名或删除，需要调整时添加新文件。SQLx 会核对执行记录与文件校验和，不一致时停止启动。迁移文件在编译时嵌入程序，部署时需要使用重新编译的可执行文件。
-
-首次向已有数据库应用迁移前，核对字段是否已经存在，并在独立测试库验证。MySQL 的结构变更可能隐式提交，失败后要先检查实际表结构和执行记录，不能假定所有语句已回滚，也不要直接删除记录重试。详细约定见[迁移文件说明](migrations/README.md)。
-
-## 其他配置（按需设置）
-
-以下选项在启动前通过 PowerShell 设置，默认情况下不用填写：
-
-| 环境变量 | 默认值 | 用途 |
-| --- | --- | --- |
-| `BIND_ADDR` | `127.0.0.1:8000` | 服务监听的地址和端口 |
-| `JWT_ALGORITHM` | `HS256` | 登录凭证签名算法，也支持 `HS384`、`HS512` |
-| `JWT_EXPIRE_MINUTES` | `1440` | 登录凭证有效时长，单位为分钟，必须为正整数 |
-| `READONLY_ENABLED` | 关闭 | 设置为 `1` 开启只读模式，设置为 `0` 关闭 |
-
-例如，默认端口被占用时，可以在已设置 JWT 密钥的窗口换用 `8001`：
-
-```powershell
-$env:BIND_ADDR = '127.0.0.1:8001'
-cargo run --locked
-```
-
-此时访问地址也改为 `http://127.0.0.1:8001/`。如果同时使用前端，需要同步修改前端 `.env.development` 中的代理目标并重启前端。
-
-只读模式允许查询和登录，其他写入操作会返回只读提示。数据库用户需要对业务表拥有相应的读写权限，操作日志使用 `sys_log` 表。
 
 ## 常见问题
 
@@ -301,8 +161,11 @@ cargo run --locked
 | `linker link.exe not found` 或缺少 Windows SDK | 安装或修改 Visual Studio C++ 生成工具，勾选“使用 C++ 的桌面开发”，完成后重新打开 PowerShell |
 | 找不到 `mysql` 命令 | 使用 MySQL 安装时提供的命令行客户端，或将 MySQL 安装目录下的 `bin` 加入系统 `Path` 后重新打开 PowerShell |
 | 无法读取 `config.yaml` | 确认文件名不是 `config.yaml.txt`，且在 `D:\case\south-admin-rust` 目录运行命令 |
-| `config.yaml` 格式或字段无效 | 对照示例检查字段名、缩进、引号和端口；该文件只填写 `database` 配置 |
-| 提示缺少 `JWT_SECRET` 或密钥为空 | 在执行 `cargo run --locked` 的同一个窗口中先设置 `$env:JWT_SECRET` |
+| `config.yaml` 格式或字段无效 | 对照示例检查字段名、缩进和引号；该文件只填写 `database`、`jwt` 和 `readonly` 配置，格式与 FastAPI 项目一致 |
+| 提示 `config.yaml` 中 `database.url` 无效 | 连接串需形如 `mysql://用户名:密码@主机:端口/库名`，用户名、主机、端口（1–65535）和库名不能缺失；密码中的保留字符要百分号编码 |
+| 提示 `config.yaml` 中 `jwt.secret_key` 不能为空 | 在 `config.yaml` 中填写 `jwt.secret_key`，值不能为空，保存后重新启动 |
+| 提示 `config.yaml` 中 `jwt.algorithm` 或 `jwt.access_token_expire_minutes` 不合法 | 算法只能是 `HS256`、`HS384`、`HS512`，有效时长必须是大于 0 的整数（分钟） |
+| 提示“系统处于只读模式，仅允许查询和登录操作” | `config.yaml` 中 `readonly.enabled` 为 `1`，改为 `0` 后重启服务 |
 | 数据库连接失败 | 确认 MySQL 在运行，检查 `config.yaml` 中的地址、端口、账号、密码、库名及账号权限 |
 | 数据库迁移失败 | 检查数据库账号的建表和结构修改权限，核对迁移 SQL、当前表结构及 `_sqlx_migrations` 记录；不要修改已执行文件 |
 | 服务已启动，但登录或查询失败 | 确认库内已创建所需表、导入账号，检查服务终端中的报错；空库不能直接用于登录 |
@@ -316,7 +179,7 @@ cargo run --locked
 south-admin-rust/
 ├── src/
 │   ├── main.rs             # 服务启动入口
-│   ├── config.rs           # 读取数据库配置
+│   ├── config.rs           # 读取数据库、登录密钥和只读模式配置
 │   ├── api/                # 路由、统一响应及参数处理
 │   ├── auth/               # 登录、凭证及密码校验
 │   ├── users/              # 用户管理
@@ -330,8 +193,11 @@ south-admin-rust/
 │   └── db/                 # 数据库辅助操作
 ├── migrations/             # 启动时自动执行的数据库迁移文件
 ├── build.rs                # 迁移目录变动时触发重新编译
-├── config.yaml             # 本机数据库配置，不入库
-├── config.example.yaml     # 数据库配置模板
+├── Dockerfile              # 构建后端镜像
+├── .dockerignore           # 构建镜像时排除的文件
+├── docker-compose.yaml     # 服务器部署配置
+├── config.yaml             # 本机数据库和登录密钥配置，不入库
+├── config.example.yaml     # 数据库和登录密钥配置模板
 ├── Cargo.toml              # 项目信息和依赖
 ├── Cargo.lock              # 固定依赖版本
 └── rust-toolchain.toml     # 固定 Rust 版本
@@ -354,4 +220,4 @@ $env:AUDIT_TEST_DATABASE_URL = 'mysql://username:password@127.0.0.1:3306/south_a
 cargo test --locked rejected_writes_are_audited_without_running_the_handler -- --ignored
 ```
 
-这里的环境变量只用于集成测试，日常启动仍通过 `config.yaml` 配置数据库。
+日常启动通过 `config.yaml` 配置数据库和登录密钥，这里的环境变量只用于集成测试。
