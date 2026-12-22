@@ -14,8 +14,8 @@ use crate::{
     },
     auth::{Tokens, active_user, permissions, require_permission},
     db::{ID_CHUNK_SIZE, delete_rows, push_ids, soft_delete},
-    permissions as permission_store,
-    users::roles_for_users,
+    system::permissions as permission_store,
+    system::users::roles_for_users,
 };
 
 use super::queries::{MISSING, find};

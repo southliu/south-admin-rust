@@ -5,7 +5,11 @@ use chrono::NaiveDateTime;
 use serde::{Serialize, Serializer};
 use serde_json::json;
 
-use crate::{articles, audit, dashboard, menu, permissions, roles, users};
+use crate::{
+    content::articles,
+    dashboard,
+    system::{audit, menu, permissions, roles, users},
+};
 
 pub mod input;
 pub mod pagination;

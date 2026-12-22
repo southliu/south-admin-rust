@@ -10,7 +10,7 @@ use crate::{
     api::{ApiError, ApiResponse, success},
     config::Jwt,
     middleware::audit::record_username,
-    users::{User, find_user, roles_for_users},
+    system::users::{User, find_user, roles_for_users},
 };
 
 pub mod password;

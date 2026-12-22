@@ -13,7 +13,7 @@ use sqlx::MySqlPool;
 
 use crate::{
     api::{ApiError, BusinessCode},
-    audit::{
+    system::audit::{
         redaction::{MAX_AUDIT_BYTES, body_params, query_params, sanitize_url},
         storage::{self, Entry},
     },

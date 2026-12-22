@@ -8,7 +8,7 @@ use super::{
 };
 use crate::{
     api::{ApiError, ApiResponse, success},
-    audit::redaction,
+    system::audit::redaction,
 };
 
 /// 验证嵌套参数、凭证 URL 及超长请求的审计脱敏行为。

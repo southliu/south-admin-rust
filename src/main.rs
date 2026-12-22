@@ -1,15 +1,11 @@
 mod api;
-mod articles;
-mod audit;
 mod auth;
 mod config;
+mod content;
 mod dashboard;
 mod db;
-mod menu;
 mod middleware;
-mod permissions;
-mod roles;
-mod users;
+mod system;
 
 use std::{env, io, net::SocketAddr};
 

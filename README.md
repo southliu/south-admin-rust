@@ -54,7 +54,7 @@ cargo build --release --locked
 
 产物：target/release/south-admin-rust
 
-## 部署到服务器
+## Docker部署到服务器
 
 服务器上不需要源码，只上传镜像文件、`docker-compose.yaml` 和 `config.yaml`。在本机构建镜像并导出，上传后在服务器加载运行；服务器需安装 Docker 和 Compose 插件。
 
@@ -182,13 +182,15 @@ south-admin-rust/
 │   ├── config.rs           # 读取数据库、登录密钥和只读模式配置
 │   ├── api/                # 路由、统一响应及参数处理
 │   ├── auth/               # 登录、凭证及密码校验
-│   ├── users/              # 用户管理
-│   ├── roles/              # 角色管理
-│   ├── menu/               # 菜单管理
-│   ├── permissions/        # 权限管理
-│   ├── articles/           # 文章管理
+│   ├── system/             # /system 路由下的系统管理模块
+│   │   ├── users/          # 用户管理
+│   │   ├── roles/          # 角色管理
+│   │   ├── menu/           # 菜单管理
+│   │   ├── permissions/    # 权限管理
+│   │   └── audit/          # 操作日志
+│   ├── content/            # /content 路由下的内容模块
+│   │   └── articles/       # 文章管理
 │   ├── dashboard/          # 数据总览
-│   ├── audit/              # 操作日志
 │   ├── middleware/         # 只读模式和请求审计
 │   └── db/                 # 数据库辅助操作
 ├── migrations/             # 启动时自动执行的数据库迁移文件
