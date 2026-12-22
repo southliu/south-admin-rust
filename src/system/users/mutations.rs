@@ -8,11 +8,12 @@ use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder, Transaction};
 use crate::{
     api::{
         ApiError, ApiResponse,
-        input::{Integer, decode},
+        input::{Integer, decode, limit_batch, normalize_ids},
         pagination::integer_text,
         success,
     },
     auth::{Tokens, active_user, is_admin, password, require_permission},
+    db::validate_references,
 };
 
 use super::{
@@ -50,6 +51,29 @@ async fn begin_write(
         require_permission(&mut tx, actor, permissions).await?;
     }
     Ok(tx)
+}
+
+/// 在密码计算前校验访问资格并释放读事务，写入阶段仍重新校验当前权限和数据。
+async fn check_password_access(
+    db: &MySqlPool,
+    request: &HttpRequest,
+    actor: i32,
+    target: Option<i64>,
+    roles: &[Integer],
+    permission: &str,
+    username: &str,
+) -> Result<(), ApiError> {
+    let mut tx = db.begin().await?;
+    active_user(&mut tx, request, actor).await?;
+    require_permission(&mut tx, actor, &[permission]).await?;
+    if let Some(id) = target {
+        find_user(&mut tx, id).await?.ok_or(USER_MISSING)?;
+    }
+    validate_grant(&mut tx, actor, target, roles).await?;
+    validate_references(&mut tx, "sys_role", roles, "roleIds").await?;
+    check_username(&mut tx, username, target).await?;
+    tx.commit().await?;
+    Ok(())
 }
 
 /// 将 ID 列表作为绑定参数写入 SQL 的 IN 条件。
@@ -159,6 +183,7 @@ async fn replace_roles(
     id: i64,
     roles: &[Integer],
 ) -> Result<(), ApiError> {
+    validate_references(db, "sys_role", roles, "roleIds").await?;
     sqlx::query("DELETE FROM sys_user_role WHERE user_id = ?")
         .bind(id)
         .execute(&mut *db)
@@ -199,15 +224,26 @@ pub async fn create(
     body: web::Json<Value>,
 ) -> Result<web::Json<ApiResponse<User>>, ApiError> {
     let actor = tokens.subject(&request)?;
-    let input: Create = decode(body.into_inner(), input::ROLE_FIELDS)?;
-    let mut tx = begin_write(&db, &request, actor, &[], &["/authority/user/create"]).await?;
-    validate_grant(&mut tx, actor, None, &input.role_ids).await?;
+    let mut input: Create = decode(body.into_inner(), input::ROLE_FIELDS)?;
+    normalize_ids(&mut input.role_ids, "roleIds")?;
+    check_password_access(
+        &db,
+        &request,
+        actor,
+        None,
+        &input.role_ids,
+        "/authority/user/create",
+        &input.profile.username,
+    )
+    .await?;
     input.profile.validate()?;
     let status = input::status(input.status)?;
+    let hash = password::hash(input.password).await?;
 
+    let mut tx = begin_write(&db, &request, actor, &[], &["/authority/user/create"]).await?;
+    validate_grant(&mut tx, actor, None, &input.role_ids).await?;
     let username = input.profile.username;
     check_username(&mut tx, &username, None).await?;
-    let hash = password::hash(input.password).await?;
     let now = Local::now().naive_local();
     let result = sqlx::query(
         "INSERT INTO sys_user (username, password, name, email, phone, status, is_deleted, create_at, update_at)
@@ -234,7 +270,31 @@ pub async fn update(
 ) -> Result<web::Json<ApiResponse<User>>, ApiError> {
     let actor = tokens.subject(&request)?;
     let id = request_id(&path)?;
-    let input: Update = decode(body.into_inner(), input::ROLE_FIELDS)?;
+    let mut input: Update = decode(body.into_inner(), input::ROLE_FIELDS)?;
+    if let Some(roles) = &mut input.role_ids {
+        normalize_ids(roles, "roleIds")?;
+    }
+    let hash = match input
+        .password
+        .take()
+        .filter(|password| !password.is_empty())
+    {
+        Some(password) => {
+            check_password_access(
+                &db,
+                &request,
+                actor,
+                Some(id),
+                input.role_ids.as_deref().unwrap_or_default(),
+                "/authority/user/update",
+                &input.profile.username,
+            )
+            .await?;
+            input.profile.validate()?;
+            Some(password::hash(password).await?)
+        }
+        None => None,
+    };
     let mut tx = begin_write(&db, &request, actor, &[id], &["/authority/user/update"]).await?;
     find_user(&mut tx, id).await?.ok_or(USER_MISSING)?;
     validate_grant(
@@ -248,10 +308,6 @@ pub async fn update(
     let status = input.status.map(input::status).transpose()?;
     check_username(&mut tx, &input.profile.username, Some(id)).await?;
 
-    let hash = match input.password.filter(|password| !password.is_empty()) {
-        Some(password) => Some(password::hash(password).await?),
-        None => None,
-    };
     sqlx::query(
         "UPDATE sys_user SET username = ?, name = ?, email = ?, phone = ?,
          status = COALESCE(?, status), password = COALESCE(?, password), update_at = ? WHERE id = ?",
@@ -295,6 +351,7 @@ pub async fn batch_delete(
 ) -> Result<web::Json<ApiResponse<()>>, ApiError> {
     let actor = tokens.subject(&request)?;
     let input: BatchDelete = decode(body.into_inner(), &[])?;
+    limit_batch("ids", input.ids.len())?;
     let mut ids: Vec<_> = input.ids.into_iter().map(|id| id.0).collect();
     ids.sort_unstable();
     ids.dedup();
@@ -310,7 +367,7 @@ pub async fn batch_delete(
     Ok(success("批量删除成功", ()))
 }
 
-/// 验证旧密码和确认密码，在事务中更新当前用户的 bcrypt 哈希。
+/// 在事务外计算密码，持锁写入前重新核对账号状态和当前密码，避免覆盖并发重置。
 pub async fn update_password(
     db: web::Data<MySqlPool>,
     tokens: web::Data<Tokens>,
@@ -319,7 +376,8 @@ pub async fn update_password(
 ) -> Result<web::Json<ApiResponse<()>>, ApiError> {
     let actor = tokens.subject(&request)?;
     let input: UpdatePassword = decode(body.into_inner(), input::PASSWORD_FIELDS)?;
-    let mut tx = begin_write(&db, &request, actor, &[], &[]).await?;
+    let mut tx = db.begin().await?;
+    active_user(&mut tx, &request, actor).await?;
     if input.new_password != input.confirm_password {
         return Err(ApiError::Business("新旧密码不一致"));
     }
@@ -330,10 +388,20 @@ pub async fn update_password(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or(USER_MISSING)?;
-    if !password::verify(input.old_password, current).await? {
+    tx.commit().await?;
+    if !password::verify(input.old_password, current.clone()).await? {
         return Err(ApiError::Business("旧密码错误"));
     }
     let new_hash = password::hash(input.new_password).await?;
+    let mut tx = begin_write(&db, &request, actor, &[], &[]).await?;
+    let latest: String =
+        sqlx::query_scalar("SELECT password FROM sys_user WHERE id = ? AND is_deleted = 0")
+            .bind(actor)
+            .fetch_one(&mut *tx)
+            .await?;
+    if latest != current {
+        return Err(ApiError::Business("旧密码错误"));
+    }
     sqlx::query("UPDATE sys_user SET password = ?, update_at = ? WHERE id = ?")
         .bind(new_hash)
         .bind(Local::now().naive_local())

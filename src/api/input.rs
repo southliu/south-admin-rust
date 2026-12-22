@@ -8,6 +8,26 @@ use super::{
     pagination::{integer_text, invalid_integer},
 };
 
+/// 按 MySQL VARCHAR 的字符容量验证文本，不裁剪或改变已有空值语义。
+pub fn max_chars(field: &str, value: Option<&str>, limit: usize) -> Result<(), ApiError> {
+    if value.is_some_and(|value| value.chars().nth(limit).is_some()) {
+        return Err(ApiError::Validation(format!(
+            "body.{field}: 最多允许 {limit} 个字符"
+        )));
+    }
+    Ok(())
+}
+
+/// 按 MySQL TEXT 的字节容量验证 UTF-8 文本。
+pub fn max_bytes(field: &str, value: Option<&str>, limit: usize) -> Result<(), ApiError> {
+    if value.is_some_and(|value| value.len() > limit) {
+        return Err(ApiError::Validation(format!(
+            "body.{field}: 最多允许 {limit} 个字节"
+        )));
+    }
+    Ok(())
+}
+
 /// 归并请求字段别名后反序列化，冲突时优先保留 camelCase 字段。
 pub fn decode<T: DeserializeOwned>(
     mut body: Value,
@@ -34,6 +54,27 @@ enum IntegerInput {
 #[derive(Deserialize)]
 #[serde(try_from = "IntegerInput")]
 pub struct Integer(pub i64);
+
+/// 限制单次批量请求大小，SQL 分块不会解除整个请求的事务和锁开销。
+pub fn limit_batch(field: &str, count: usize) -> Result<(), ApiError> {
+    if count > 10_000 {
+        return Err(ApiError::Validation(format!(
+            "body.{field}: 单次最多允许 10000 项"
+        )));
+    }
+    Ok(())
+}
+
+/// 校验关联 ID 的数据库范围，并按数值排序去重，保留显式空列表。
+pub fn normalize_ids(ids: &mut Vec<Integer>, field: &str) -> Result<(), ApiError> {
+    limit_batch(field, ids.len())?;
+    if ids.iter().any(|id| i32::try_from(id.0).is_err()) {
+        return Err(ApiError::Validation(format!("body.{field}: 数值超出范围")));
+    }
+    ids.sort_unstable_by_key(|id| id.0);
+    ids.dedup_by_key(|id| id.0);
+    Ok(())
+}
 
 impl TryFrom<IntegerInput> for Integer {
     type Error = std::num::ParseIntError;
@@ -83,6 +124,7 @@ struct BatchIds {
 /// 解析批量 ID，拒绝空列表并排序去重。
 pub fn batch_ids(value: Value, empty: &'static str) -> Result<Vec<i64>, ApiError> {
     let batch: BatchIds = decode(value, &[])?;
+    limit_batch("ids", batch.ids.len())?;
     if batch.ids.is_empty() {
         return Err(ApiError::Business(empty));
     }

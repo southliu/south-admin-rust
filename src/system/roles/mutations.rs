@@ -7,11 +7,12 @@ use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder, Transaction};
 use crate::{
     api::{
         ApiError, ApiResponse,
-        input::{Integer, decode},
+        input::{Integer, decode, normalize_ids},
         pagination::integer_text,
         success,
     },
     auth::{Tokens, active_user, is_admin, require_permission},
+    db::validate_references,
 };
 
 use super::{
@@ -160,6 +161,7 @@ async fn replace_menus(
     id: i64,
     menus: &[Integer],
 ) -> Result<(), ApiError> {
+    validate_references(db, "sys_menu", menus, "menuIds").await?;
     sqlx::query("DELETE FROM sys_role_menu WHERE role_id = ?")
         .bind(id)
         .execute(&mut *db)
@@ -183,7 +185,10 @@ pub async fn create(
     body: web::Json<Value>,
 ) -> Result<web::Json<ApiResponse<RoleOption>>, ApiError> {
     let actor = tokens.subject(&request)?;
-    let role: RoleInput = decode(body.into_inner(), &[])?;
+    let mut role: RoleInput = decode(body.into_inner(), &[])?;
+    if let Some(menus) = &mut role.authorize {
+        normalize_ids(menus, "authorize")?;
+    }
     let mut tx = begin_write(&db, &request, actor, None, "/authority/role/create").await?;
     let menus = role.authorize.as_deref().unwrap_or_default();
     validate_grant(&mut tx, actor, None, Some(&role.name), menus).await?;
@@ -212,7 +217,10 @@ pub async fn update(
 ) -> Result<web::Json<ApiResponse<RoleOption>>, ApiError> {
     let actor = tokens.subject(&request)?;
     let id = request_id(&path)?;
-    let role: RoleInput = decode(body.into_inner(), &[])?;
+    let mut role: RoleInput = decode(body.into_inner(), &[])?;
+    if let Some(menus) = &mut role.authorize {
+        normalize_ids(menus, "authorize")?;
+    }
     let mut tx = begin_write(&db, &request, actor, Some(id), ROLE_UPDATE).await?;
     validate_grant(
         &mut tx,
@@ -269,7 +277,8 @@ pub async fn save_authorization(
     body: web::Json<Value>,
 ) -> Result<web::Json<ApiResponse<()>>, ApiError> {
     let actor = tokens.subject(&request)?;
-    let input: SaveAuthorization = decode(body.into_inner(), AUTHORIZATION_ALIASES)?;
+    let mut input: SaveAuthorization = decode(body.into_inner(), AUTHORIZATION_ALIASES)?;
+    normalize_ids(&mut input.menu_ids, "menuIds")?;
     let id = input.role_id.0;
     let mut tx = begin_write(&db, &request, actor, Some(id), ROLE_UPDATE).await?;
     validate_grant(&mut tx, actor, Some(id), None, &input.menu_ids).await?;

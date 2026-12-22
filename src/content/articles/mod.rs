@@ -9,7 +9,7 @@ use sqlx::{FromRow, MySqlPool, types::Json};
 use crate::{
     api::{
         ApiError, ApiResponse,
-        input::{batch_ids, path_id, query_id},
+        input::{batch_ids, max_bytes, max_chars, path_id, query_id},
         pagination::{Page, Pagination},
         serialize_datetime, success,
     },
@@ -73,6 +73,15 @@ struct Input {
     demo: Option<Map<String, Value>>,
 }
 
+impl Input {
+    /// 在写入前验证文章的 VARCHAR 字符数和 TEXT 字节数。
+    fn validate(&self) -> Result<(), ApiError> {
+        max_chars("title", Some(&self.title), 200)?;
+        max_chars("author", self.author.as_deref(), 100)?;
+        max_bytes("content", self.content.as_deref(), 65_535)
+    }
+}
+
 /// 校验访问权限，按筛选条件返回文章分页数据。
 async fn page(
     db: web::Data<MySqlPool>,
@@ -127,6 +136,7 @@ async fn create(
     let mut tx = db.begin().await?;
     let user = authorized_user(&mut tx, &tokens, &request, &["/content/article/create"]).await?;
     let input = body.into_inner();
+    input.validate()?;
     let now = Local::now().naive_local();
     let inserted = sqlx::query("INSERT INTO sys_article (title, author, content, demo, creator, is_deleted, create_at, update_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?)")
         .bind(input.title).bind(input.author.filter(|value| !value.is_empty())).bind(input.content.filter(|value| !value.is_empty()))
@@ -157,6 +167,7 @@ async fn update(
     .await?
     .ok_or(MISSING)?;
     let input = body.into_inner();
+    input.validate()?;
     sqlx::query("UPDATE sys_article SET title = ?, author = ?, content = ?, demo = ?, updater = ?, update_at = ? WHERE id = ?")
         .bind(input.title).bind(input.author.filter(|value| !value.is_empty())).bind(input.content.filter(|value| !value.is_empty()))
         .bind(Json(input.demo)).bind(user.display_name()).bind(Local::now().naive_local()).bind(id).execute(&mut *tx).await?;

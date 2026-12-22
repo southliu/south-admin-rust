@@ -1,9 +1,38 @@
 use chrono::Local;
 use sqlx::{FromRow, MySql, MySqlConnection, QueryBuilder, mysql::MySqlRow};
 
-use crate::api::pagination::{Page, Pagination};
+use crate::api::{
+    ApiError,
+    input::Integer,
+    pagination::{Page, Pagination},
+};
 
 pub const ID_CHUNK_SIZE: usize = 1000;
+
+/// 在替换关联前确认引用记录仍有效；表名仅由业务模块的固定常量提供。
+pub async fn validate_references(
+    db: &mut MySqlConnection,
+    table: &'static str,
+    ids: &[Integer],
+    field: &str,
+) -> Result<(), ApiError> {
+    for chunk in ids.chunks(ID_CHUNK_SIZE) {
+        let mut query = QueryBuilder::<MySql>::new("SELECT COUNT(*) FROM ");
+        query.push(table).push(" WHERE is_deleted = 0 AND id IN (");
+        let mut values = query.separated(", ");
+        for id in chunk {
+            values.push_bind(id.0);
+        }
+        query.push(")");
+        let count: i64 = query.build_query_scalar().fetch_one(&mut *db).await?;
+        if count != chunk.len() as i64 {
+            return Err(ApiError::Validation(format!(
+                "body.{field}: 包含不存在或已删除的记录"
+            )));
+        }
+    }
+    Ok(())
+}
 
 /// 将 ID 列表作为绑定参数写入 SQL 的 IN 条件。
 pub fn push_ids<T: Into<i64> + Copy>(query: &mut QueryBuilder<MySql>, ids: &[T]) {

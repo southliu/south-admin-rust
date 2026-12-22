@@ -7,6 +7,9 @@ mod db;
 mod middleware;
 mod system;
 
+#[cfg(test)]
+mod tests;
+
 use std::{env, io, net::SocketAddr};
 
 use actix_web::{App, HttpServer, middleware::from_fn, web};

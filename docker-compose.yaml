@@ -1,6 +1,7 @@
 services:
   south-admin-rust:
-    image: south-admin-rust:v1
+    image: ${SOUTH_ADMIN_IMAGE:-south-admin-rust:v1}
+    platform: ${SOUTH_ADMIN_PLATFORM:-linux/amd64}
     container_name: south-admin-rust
     restart: always
     ports:

@@ -98,7 +98,7 @@ pub async fn record(
         });
     }
 
-    let result = next.call(request).await;
+    let mut result = next.call(request).await;
     let code = match &result {
         Ok(response) => response
             .response()
@@ -130,6 +130,8 @@ pub async fn record(
             latency: i64::try_from(started.elapsed().as_millis()).unwrap_or(i64::MAX),
         }
     };
+    let app_duration = started.elapsed();
+    let audit_started = Instant::now();
     if let Err(error) = storage::insert(db.get_ref(), entry).await {
         let code = error.as_database_error().and_then(|error| error.code());
         log::warn!(
@@ -137,5 +139,21 @@ pub async fn record(
             code.as_deref().unwrap_or("数据库不可用")
         );
     }
+    let audit_duration = audit_started.elapsed();
+    let total_duration = started.elapsed();
+    // 保留 sys_log.latency 的原有业务耗时语义，另行暴露包含同步落库的服务端总耗时。
+    let timing = format!(
+        "app;dur={:.3}, audit;dur={:.3}, total;dur={:.3}",
+        app_duration.as_secs_f64() * 1000.0,
+        audit_duration.as_secs_f64() * 1000.0,
+        total_duration.as_secs_f64() * 1000.0,
+    );
+    if let Ok(response) = &mut result {
+        response.headers_mut().append(
+            header::HeaderName::from_static("server-timing"),
+            header::HeaderValue::from_str(&timing).expect("timing contains only numbers and ASCII"),
+        );
+    }
+    log::debug!("请求处理完成: {timing}, business_code={code}");
     result
 }

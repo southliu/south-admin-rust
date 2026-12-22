@@ -9,7 +9,7 @@ use sqlx::{MySql, MySqlConnection, MySqlPool, QueryBuilder, Transaction};
 use crate::{
     api::{
         ApiError, ApiResponse,
-        input::{Integer, batch_ids, decode, path_id},
+        input::{Integer, batch_ids, decode, max_chars, path_id},
         success,
     },
     auth::{Tokens, active_user, permissions, require_permission},
@@ -33,6 +33,22 @@ struct Fields {
     router: Option<String>,
     rule: Option<String>,
     parent_id: Option<Integer>,
+}
+
+impl Fields {
+    /// 菜单及关联权限沿用已有表的 VARCHAR 容量。
+    fn validate(&self) -> Result<(), ApiError> {
+        for (field, value, limit) in [
+            ("label", Some(self.label.as_str()), 50),
+            ("labelEn", Some(self.label_en.as_str()), 50),
+            ("icon", self.icon.as_deref(), 100),
+            ("router", self.router.as_deref(), 255),
+            ("rule", self.rule.as_deref(), 100),
+        ] {
+            max_chars(field, value, limit)?;
+        }
+        Ok(())
+    }
 }
 
 #[derive(Deserialize)]
@@ -251,6 +267,7 @@ pub async fn create(
 ) -> Result<web::Json<ApiResponse<Value>>, ApiError> {
     let input: Create = decode(body.into_inner(), ALIASES)?;
     let mut write = begin_write(&db, &tokens, &request, "/authority/menu/create").await?;
+    input.fields.validate()?;
     let rule = input.fields.rule.as_deref().filter(|rule| !rule.is_empty());
     let mut actions = Vec::new();
     if let Some(rule) = rule {
@@ -264,6 +281,10 @@ pub async fn create(
         .into_iter()
         .chain(actions.iter().map(|(_, _, rule)| rule.as_str()))
         .collect();
+    for rule in &rules {
+        // 动作后缀也会存入 sys_permission.name，必须在任何菜单落库前验证。
+        max_chars("actions", Some(rule), 100)?;
+    }
     validate_rules(&mut write.tx, write.actor, &rules).await?;
     validate_parent(
         &write.parents,
@@ -318,6 +339,7 @@ pub async fn update(
 ) -> Result<web::Json<ApiResponse<Value>>, ApiError> {
     let input: Update = decode(body.into_inner(), ALIASES)?;
     let mut write = begin_write(&db, &tokens, &request, UPDATE).await?;
+    input.fields.validate()?;
     let id = path_id(&id, "menu_id")?;
     let menu = find(&mut write.tx, id).await?;
     let rules: Vec<_> = input

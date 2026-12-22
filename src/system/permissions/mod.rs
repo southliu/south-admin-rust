@@ -8,7 +8,7 @@ use sqlx::{FromRow, MySqlConnection, MySqlPool};
 use crate::{
     api::{
         ApiError, ApiResponse,
-        input::{path_id, query_id},
+        input::{max_bytes, max_chars, path_id, query_id},
         pagination::{Page, Pagination},
         serialize_datetime, success,
     },
@@ -62,6 +62,14 @@ struct Row {
 struct Input {
     name: String,
     description: Option<String>,
+}
+
+impl Input {
+    /// 验证权限名称和描述，避免超长文本变为数据库异常。
+    fn validate(&self) -> Result<(), ApiError> {
+        max_chars("name", Some(&self.name), 100)?;
+        max_bytes("description", self.description.as_deref(), 65_535)
+    }
 }
 
 /// 将权限名唯一约束冲突转换为业务错误，其他异常统一处理。
@@ -183,6 +191,7 @@ async fn create(
     let mut tx = db.begin().await?;
     admin(&mut tx, &tokens, &request).await?;
     let input = body.into_inner();
+    input.validate()?;
     let now = Local::now().naive_local();
     let result = sqlx::query("INSERT INTO sys_permission (name, description, is_deleted, create_at, update_at) VALUES (?, ?, 0, ?, ?)")
         .bind(input.name).bind(input.description).bind(now).bind(now).execute(&mut *tx).await.map_err(name_error)?;
@@ -211,6 +220,7 @@ async fn update(
     .await?
     .ok_or(MISSING)?;
     let input = body.into_inner();
+    input.validate()?;
     sqlx::query("UPDATE sys_permission SET name = ?, description = ?, update_at = ? WHERE id = ?")
         .bind(input.name)
         .bind(input.description.filter(|value| !value.is_empty()))
