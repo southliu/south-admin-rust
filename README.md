@@ -29,28 +29,31 @@ cargo --version
 
 在 PowerShell 中执行：
 
-```powershell
-cd D:\case\south-admin-rust
+- 获取项目代码
+
+```bash
+git clone --depth 1 https://github.com/southliu/south-admin-rust.git
+```
+
+- 选择目录
+
+```bash
+cd south-admin-rust
+```
+
+- 启动命令
+
+```bash
 cargo run --locked
 ```
 
 第一次启动会下载依赖并编译，耗时可能较长。`--locked` 表示使用项目锁定的依赖版本。
 
-连接数据库后，程序先执行待应用的数据库迁移，成功后才启动 HTTP 服务。迁移执行记录保存在 `_sqlx_migrations` 表中，重复启动不会重复执行已成功应用的版本。数据库账号需要创建和读写该记录表的权限，以及各迁移 SQL 所需的权限。
-
-完整测试、日志索引与保留策略、带架构校验的镜像构建步骤见[验证与运维](docs/operations.md)。批量删除和角色/菜单关联列表单次最多接收 10000 项，非法字段按约定返回 HTTP 422 和业务码 422。
-
-看到下面这行输出，说明服务已经开始监听：
-
-```text
-South Admin API listening on http://127.0.0.1:8000
-```
-
 保持该窗口打开。需要停止服务时，在窗口中按 `Ctrl+C`。修改 `config.yaml` 后也需要停止并重新启动服务。
 
 ### 3. 打包命令
 
-```powershell
+```bash
 cargo build --release --locked
 ```
 
