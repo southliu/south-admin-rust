@@ -2,8 +2,6 @@
 
 South Admin 后台管理系统的后端服务，使用 Rust、Actix Web、SQLx 和 MySQL，提供登录、用户、角色、菜单、权限、文章和操作日志等功能。
 
-下面以 **Windows + PowerShell** 为例，从安装环境到启动服务逐步说明。项目路径按本机的 `D:\case\south-admin-rust` 编写；如果代码在其他位置，请替换命令中的路径。
-
 ## 快速开始
 
 ### 1. 安装 Rust 和编译工具
@@ -16,8 +14,22 @@ South Admin 后台管理系统的后端服务，使用 Rust、Actix Web、SQLx �
 
 进入项目目录，安装项目指定的 Rust 版本：
 
+
+- 获取项目代码
+
+```bash
+git clone --depth 1 https://github.com/southliu/south-admin-rust.git
+```
+
+- 选择目录
+
+```bash
+cd south-admin-rust
+```
+
+- 安装依赖
+
 ```powershell
-cd D:\case\south-admin-rust
 rustup toolchain install 1.99.1 --profile minimal --component rustfmt --component clippy
 rustc --version
 cargo --version
@@ -28,12 +40,6 @@ cargo --version
 ### 2. 启动服务
 
 在 PowerShell 中执行：
-
-- 获取项目代码
-
-```bash
-git clone --depth 1 https://github.com/southliu/south-admin-rust.git
-```
 
 - 选择目录
 
